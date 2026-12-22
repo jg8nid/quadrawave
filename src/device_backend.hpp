@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tuning_controller.hpp"
+#include "iq_stream.hpp"
 
 #include <cstddef>
 #include <memory>
@@ -13,6 +14,8 @@ namespace qw {
 enum class SettingType { Boolean, Integer, Real, String, Choice };
 // Presentation is semantic, not tied to a specific SDR model. Values stay in Hz/S/s/dB.
 enum class Presentation { Automatic, Frequency, SampleRate, Gain, Bandwidth };
+// Unknown/device-specific controls default to requiring a stopped stream.
+enum class ChangePolicy { StoppedOnly, Live };
 struct Choice { std::string value; std::string label; };
 struct Setting {
     std::string id, label, description, units, value;
@@ -21,8 +24,9 @@ struct Setting {
     std::vector<Range> ranges;
     std::string group;
     Presentation presentation = Presentation::Automatic;
+    ChangePolicy changePolicy = ChangePolicy::StoppedOnly;
 };
-struct DeviceInfo { std::string label; };
+struct DeviceInfo { std::string label; std::string profileId; };
 struct Snapshot {
     std::string deviceName;
     std::size_t channelCount = 0;
@@ -36,6 +40,8 @@ struct Reply {
     std::optional<Snapshot> device;
     std::string error;
     std::optional<TuningState> tuning;
+    std::string profileId;
+    bool saveProfile = false;
 };
 class Backend {
 public:
@@ -46,7 +52,12 @@ public:
     virtual void selectChannel(std::size_t channel) = 0;
     virtual Snapshot snapshot() = 0;
     virtual void write(const std::string& id, const std::string& value) = 0;
+    // Read back only live controls (not stream geometry or driver capabilities).
+    virtual void refreshLiveSettings(Snapshot& snapshot) = 0;
     virtual void setCenterFrequency(double hz) = 0;
+    virtual void startStream() = 0;
+    virtual ReadResult readStream(std::span<IqSample> samples) = 0;
+    virtual void stopStream() = 0;
 };
 std::unique_ptr<Backend> makeBackend();
 }

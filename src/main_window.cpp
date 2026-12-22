@@ -1,9 +1,16 @@
 #include "main_window.hpp"
+#include "device_profile.hpp"
+#include "ui_language.hpp"
+#include "af_output.hpp"
+#include <QProcess>
 #include <QAction>
+#include <QActionGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFormLayout>
+#include <QFileDialog>
+#include <QDir>
 #include <QDoubleValidator>
 #include <QDockWidget>
 #include <QIcon>
@@ -14,12 +21,16 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
+#include <QMessageBox>
+#include <QSettings>
 #include <QMetaObject>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSlider>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <algorithm>
@@ -94,7 +105,7 @@ std::vector<double> sliderValues(const Setting& s) {
 MainWindow::MainWindow() {
     setWindowTitle(QStringLiteral("Quadrawave"));
 #ifdef QUADRAWAVE_SIMULATION
-    setWindowTitle(QStringLiteral("Quadrawave — Simulation (no hardware)"));
+    setWindowTitle(tr("Quadrawave — Simulation (no hardware)"));
 #endif
     resize(940, 680);
     auto* file = menuBar()->addMenu(tr("&File"));
@@ -133,6 +144,104 @@ MainWindow::MainWindow() {
     connect(receiveFrequency_, &QLineEdit::returnPressed, this, &MainWindow::submitTuning);
     connect(receiveFrequency_, &QLineEdit::textChanged, this, [this] { refreshControls(); });
     connect(centerOnReceive_, &QPushButton::clicked, this, [this] { send({Operation::CenterOnReceive, 0, {}, {}}); });
+    auto* iqGroup = new QGroupBox(tr("IQ acquisition"), central);
+    auto* iqLayout = new QVBoxLayout(iqGroup);
+    iqStatus_ = new QLabel(tr("Stopped"), iqGroup);
+    iqStatus_->setObjectName(QStringLiteral("iqStreamStatus"));
+    iqStatus_->setWordWrap(true); iqStatus_->setTextFormat(Qt::PlainText);
+    iqLayout->addWidget(iqStatus_);
+    iqCounters_ = new QLabel(iqGroup);
+    iqCounters_->setObjectName(QStringLiteral("iqCounters"));
+    iqCounters_->setWordWrap(true);
+    iqLayout->addWidget(iqCounters_);
+    outer->addWidget(iqGroup);
+    auto* amGroup = new QGroupBox(tr("AM demodulation"), central);
+    auto* amLayout = new QFormLayout(amGroup);
+    amBandwidth_ = new QComboBox(amGroup);
+    amBandwidth_->setObjectName(QStringLiteral("amBandwidth"));
+    for(int bw : {2000,3000,4000,5000,6000,8000,10000,12000})
+        amBandwidth_->addItem(tr("%1 kHz").arg(bw/1000),bw);
+    amBandwidth_->setCurrentIndex(4);
+    amLayout->addRow(tr("RF bandwidth"),amBandwidth_);
+    auto* audioRow = new QHBoxLayout;
+    audioSink_ = new QComboBox(amGroup);
+    audioSink_->setObjectName(QStringLiteral("audioSink"));
+    audioSink_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    audioSink_->setMinimumContentsLength(18);
+    scanAudio_ = new QPushButton(tr("Refresh outputs"),amGroup);
+    audioRow->addWidget(audioSink_,1); audioRow->addWidget(scanAudio_);
+    amLayout->addRow(tr("AF output"),audioRow);
+    refreshAudioSinks();
+    connect(scanAudio_,&QPushButton::clicked,this,&MainWindow::refreshAudioSinks);
+    connect(audioSink_, &QComboBox::activated, this, [this] {
+        QSettings settings; settings.setValue(QStringLiteral("audio/sink"),audioSink_->currentData());
+    });
+    volume_ = new QSlider(Qt::Horizontal,amGroup);
+    volume_->setObjectName(QStringLiteral("afVolume"));
+    volume_->setRange(0,100); volume_->setValue(25);
+    amLayout->addRow(tr("AF volume"),volume_);
+    auto* amButtons = new QHBoxLayout;
+    startDemod_ = new QPushButton(tr("Start demodulation"),amGroup);
+    startDemod_->setObjectName(QStringLiteral("startDemodButton"));
+    stopDemod_ = new QPushButton(tr("Stop demodulation"),amGroup);
+    stopDemod_->setObjectName(QStringLiteral("stopDemodButton"));
+    amButtons->addWidget(startDemod_); amButtons->addWidget(stopDemod_);
+    demodStatus_=new QLabel(tr("Demodulation stopped"),amGroup);
+    demodStatus_->setObjectName(QStringLiteral("demodStatus"));
+    demodStatus_->setWordWrap(true); demodStatus_->setTextFormat(Qt::PlainText);
+    amButtons->addWidget(demodStatus_,1); amLayout->addRow(amButtons);
+    outer->addWidget(amGroup);
+    connect(startDemod_,&QPushButton::clicked,this,[this] {
+        QSettings settings; settings.setValue(QStringLiteral("audio/sink"),audioSink_->currentData());
+        Command command{Operation::StartDemod,0,{},audioSink_->currentData().toString().toStdString()};
+        command.bandwidthHz=amBandwidth_->currentData().toDouble();
+        command.volume=static_cast<float>(volume_->value())/100.0f;
+        send(std::move(command));
+    });
+    connect(stopDemod_,&QPushButton::clicked,this,[this] { send({Operation::StopDemod,0,{},{}}); });
+    connect(volume_, &QSlider::valueChanged,this,[this](int value) {
+        if(worker_) worker_->setVolume(static_cast<float>(value)/100.0f);
+    });
+    auto* recordingGroup = new QGroupBox(tr("SigMF recording"), central);
+    auto* recordingLayout = new QVBoxLayout(recordingGroup);
+    auto* directoryRow = new QHBoxLayout;
+    chooseRecordingDir_ = new QPushButton(tr("Choose directory…"), recordingGroup);
+    chooseRecordingDir_->setObjectName(QStringLiteral("chooseRecordingDirectory"));
+    QSettings recordingSettings;
+    recordingDirectory_ = recordingSettings.value(QStringLiteral("sigmf/directory")).toString();
+    recordingDirLabel_ = new QLabel(recordingDirectory_.isEmpty() ? tr("No recording directory selected") : QDir::toNativeSeparators(recordingDirectory_), recordingGroup);
+    recordingDirLabel_->setTextFormat(Qt::PlainText);
+    recordingDirLabel_->setWordWrap(true);
+    recordingDirLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    directoryRow->addWidget(chooseRecordingDir_);
+    directoryRow->addWidget(recordingDirLabel_, 1);
+    recordingLayout->addLayout(directoryRow);
+    auto* recordingRow = new QHBoxLayout;
+    startRecording_ = new QPushButton(tr("Start recording"), recordingGroup);
+    startRecording_->setObjectName(QStringLiteral("startRecordingButton"));
+    stopRecording_ = new QPushButton(tr("Stop recording"), recordingGroup);
+    stopRecording_->setObjectName(QStringLiteral("stopRecordingButton"));
+    recordingStatusLabel_ = new QLabel(tr("Not recording"), recordingGroup);
+    recordingStatusLabel_->setObjectName(QStringLiteral("recordingStatus"));
+    recordingStatusLabel_->setTextFormat(Qt::PlainText);
+    recordingStatusLabel_->setWordWrap(true);
+    recordingStatusLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    recordingRow->addWidget(startRecording_); recordingRow->addWidget(stopRecording_); recordingRow->addWidget(recordingStatusLabel_, 1);
+    recordingLayout->addLayout(recordingRow);
+    outer->addWidget(recordingGroup);
+    connect(chooseRecordingDir_, &QPushButton::clicked, this, [this] {
+        const auto selected = QFileDialog::getExistingDirectory(this, tr("Select SigMF recording directory"), recordingDirectory_);
+        if (selected.isEmpty()) return;
+        recordingDirectory_ = selected;
+        QSettings settings;
+        settings.setValue(QStringLiteral("sigmf/directory"), selected);
+        recordingDirLabel_->setText(QDir::toNativeSeparators(selected));
+        refreshControls();
+    });
+    connect(startRecording_, &QPushButton::clicked, this, [this] {
+        send({Operation::StartRecording, 0, {}, recordingDirectory_.toStdString()});
+    });
+    connect(stopRecording_, &QPushButton::clicked, this, [this] { send({Operation::StopRecording, 0, {}, {}}); });
     // Keep the future spectrum/waterfall area in the central widget. Device
     // settings are an independent, non-modal dock (not a second receiver).
     mainError_ = new QLabel(central);
@@ -175,6 +284,7 @@ MainWindow::MainWindow() {
     settingsAction->setIcon(QIcon::fromTheme(QStringLiteral("preferences-system")));
     settingsAction->setToolTip(tr("Show or hide device settings (Ctrl+D)"));
     menuBar()->addMenu(tr("&Device"))->addAction(settingsAction);
+    setupLanguageMenu();
     auto* toolbar = addToolBar(tr("Device"));
     toolbar->setObjectName(QStringLiteral("deviceToolBar"));
     toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -191,12 +301,84 @@ MainWindow::MainWindow() {
         // Queue a copyable value to the GUI event loop; never access widgets here.
         QMetaObject::invokeMethod(this, [this, reply = std::move(reply)]() mutable { receive(std::move(reply)); }, Qt::QueuedConnection);
     });
+    auto* timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this, &MainWindow::renderStreamStatus);
+    timer->start(250);
+    renderStreamStatus();
     renderSettings(std::nullopt);
     renderTuning(std::nullopt);
     notice_->setText(tr("Select Scan to discover available receivers. No IQ stream is started."));
     refreshControls();
     statusBar()->showMessage(tr("Ready"));
 }
+void MainWindow::refreshAudioSinks() {
+    QSettings settings;
+    const auto previous = audioSink_->currentIndex()>=0 ? audioSink_->currentData().toString()
+        : settings.value(QStringLiteral("audio/sink"),QStringLiteral("default")).toString();
+    audioSink_->clear();
+    audioSink_->addItem(tr("System default"),QStringLiteral("default"));
+    audioSink_->addItem(tr("Null (discard audio)"),QStringLiteral("null"));
+    QProcess pactl;
+    pactl.start(QStringLiteral("pactl"),{QStringLiteral("list"),QStringLiteral("short"),QStringLiteral("sinks")});
+    if(pactl.waitForStarted(500) && pactl.waitForFinished(1000) && pactl.exitCode()==0) {
+        for(const auto& line:QString::fromUtf8(pactl.readAllStandardOutput()).split('\n')) {
+            const auto fields=line.split('\t');
+            if(fields.size()>1 && !fields[1].isEmpty())
+                audioSink_->addItem(fields[1],QStringLiteral("pulse:")+fields[1]);
+        }
+    } else if(pactl.state()!=QProcess::NotRunning) { pactl.kill(); pactl.waitForFinished(500); }
+    int index=audioSink_->findData(previous);
+    if(index<0) { audioSink_->addItem(tr("%1 (unavailable)").arg(previous),previous); index=audioSink_->count()-1; }
+    audioSink_->setCurrentIndex(index);
+}
+void MainWindow::setupLanguageMenu() {
+    QSettings startupSettings;
+    const auto initial = readUiLanguage(startupSettings);
+    auto* menu = menuBar()->addMenu(tr("&Language"));
+    menu->setObjectName(QStringLiteral("languageMenu"));
+    auto* group = new QActionGroup(menu);
+    group->setExclusive(true);
+    const auto addLanguage = [&](const QString& code, const QString& name) {
+        auto* action = menu->addAction(name);
+        action->setObjectName(QStringLiteral("language:") + code);
+        action->setData(code);
+        action->setCheckable(true);
+        group->addAction(action);
+        action->setChecked(initial == code);
+        return action;
+    };
+    addLanguage(QStringLiteral("system"), tr("System default"));
+    addLanguage(QStringLiteral("en"), QStringLiteral("English"));
+    const auto catalogs = catalogLanguages(translationsDirectory());
+    if (!catalogs.isEmpty()) menu->addSeparator();
+    for (const auto& code : catalogs) addLanguage(code, languageDisplayName(code));
+    if (initial != QStringLiteral("system") && initial != QStringLiteral("en") && !catalogs.contains(initial)) {
+        auto* missing = addLanguage(initial, tr("%1 (catalog unavailable; English fallback)").arg(initial));
+        missing->setEnabled(false);
+    }
+    connect(group, &QActionGroup::triggered, this, [this, group, initial, selected = initial](QAction* action) mutable {
+        const auto next = action->data().toString();
+        if (next == selected) return;
+        QSettings settings;
+        if (!writeUiLanguage(settings, next)) {
+            for (auto* option : group->actions())
+                if (option->data().toString() == selected) option->setChecked(true);
+            QMessageBox::warning(this, tr("Language"), tr("Could not save the display language preference."));
+            return;
+        }
+        selected = next;
+        const bool restored = next == initial;
+        auto* notice = new QMessageBox(QMessageBox::Information,
+            restored ? tr("Language") : tr("Restart required"),
+            restored ? tr("The original language preference has been restored. No restart is needed.")
+                     : tr("The display language will change the next time Quadrawave starts. Please restart the application when convenient."),
+            QMessageBox::Ok, this);
+        notice->setObjectName(QStringLiteral("languageNotice"));
+        notice->setAttribute(Qt::WA_DeleteOnClose);
+        notice->open();
+    });
+}
+
 MainWindow::~MainWindow() { worker_.reset(); }
 void MainWindow::send(Command command) {
     if (busy_) return;
@@ -210,11 +392,23 @@ void MainWindow::refreshControls() {
     devices_->setEnabled(!busy_ && !opened_);
     open_->setEnabled(!busy_ && !opened_ && devices_->currentIndex() >= 0);
     close_->setEnabled(!busy_ && opened_);
+    const bool recordingBusy = recordingPhase_ == RecordingPhase::Recording || recordingPhase_ == RecordingPhase::Finalizing;
     if (scroll_->widget()) scroll_->widget()->setEnabled(!busy_);
+    chooseRecordingDir_->setEnabled(!busy_ && !recordingBusy);
+    startRecording_->setEnabled(!busy_ && streaming_ && !recordingBusy && !recordingDirectory_.isEmpty());
+    stopRecording_->setEnabled(!busy_ && recordingPhase_ == RecordingPhase::Recording);
+    for (auto* control : stoppedOnlyControls_) control->setEnabled(!recordingBusy);
+    startDemod_->setEnabled(!busy_ && streaming_ && !demodRunning_);
+    stopDemod_->setEnabled(!busy_ && demodRunning_);
+    audioSink_->setEnabled(!busy_ && !demodRunning_);
+    scanAudio_->setEnabled(!busy_ && !demodRunning_);
+    amBandwidth_->setEnabled(!busy_ && !demodRunning_);
+    volume_->setEnabled(true);
+
     const bool tuneAvailable = opened_ && !busy_ && tuningState_ && (tuningState_->centerHz || tuningState_->centerTunable);
     receiveFrequency_->setEnabled(tuneAvailable);
     tune_->setEnabled(tuneAvailable && receiveFrequency_->hasAcceptableInput());
-    centerOnReceive_->setEnabled(tuneAvailable && tuningState_->centerTunable && tuningState_->receiveHz && tuningState_->centerHz && *tuningState_->receiveHz != *tuningState_->centerHz);
+    centerOnReceive_->setEnabled(tuneAvailable && !recordingBusy && tuningState_->centerTunable && tuningState_->receiveHz && tuningState_->centerHz && *tuningState_->receiveHz != *tuningState_->centerHz);
 }
 void MainWindow::submitTuning() {
     if (!tune_->isEnabled()) return;
@@ -241,10 +435,12 @@ void MainWindow::renderTuning(const std::optional<TuningState>& state) {
     case TuningAction::Retuned: details += tr(" · Device retuned"); break;
     case TuningAction::Synchronized: break;
     }
-    details += tr(" · DSP offset planned; streaming not active");
     tuningDetails_->setText(details);
 }
 void MainWindow::receive(Reply reply) {
+    // Persist read-back values on the GUI side, not in the IQ driver loop.
+    if (reply.device && reply.saveProfile && !saveDeviceProfile(*reply.device, reply.profileId))
+        reply.error = tr("Could not save the receiver settings profile.").toStdString();
     const int selected = devices_->currentIndex();
     devices_->clear();
     for (const auto& device : reply.devices) devices_->addItem(q(device.label));
@@ -252,7 +448,7 @@ void MainWindow::receive(Reply reply) {
     opened_ = reply.device.has_value();
     renderSettings(reply.device);
     renderTuning(reply.tuning);
-    busy_ = false; refreshControls();
+    busy_ = false; renderStreamStatus(); refreshControls();
     QString message;
     if (!reply.error.empty()) message = tr("Error: %1").arg(q(reply.error));
     if (opened_) {
@@ -271,9 +467,59 @@ void MainWindow::receive(Reply reply) {
         connection += QStringLiteral(" · ") + fixedDecimal(*reply.device->tuning.sampleRateHz / 1e6) + QStringLiteral(" MS/s");
     }
     deviceStatus_->setText(connection);
-    statusBar()->showMessage(reply.error.empty() ? tr("Ready — IQ streaming not implemented") : tr("Device operation failed"));
+    statusBar()->showMessage(reply.error.empty() ? tr("Ready") : tr("Device operation failed"));
+}
+void MainWindow::renderStreamStatus() {
+    if (!worker_) return;
+    const auto state = worker_->streamStatus();
+    streaming_ = state.active;
+    const auto& rec = state.recording;
+    recordingPhase_ = rec.phase;
+    demodRunning_=state.demodRequested && state.demod.error.empty();
+    if(!state.demod.error.empty()) demodStatus_->setText(tr("AM error: %1").arg(q(state.demod.error)));
+    else if(state.demod.active) demodStatus_->setText(tr("AM · 48 kHz mono · %1 frames · AF RMS %2 · drops %3")
+        .arg(static_cast<qulonglong>(state.demod.frames)).arg(state.demod.rms,0,'f',3)
+        .arg(static_cast<qulonglong>(state.demod.dropped)));
+    else if(demodRunning_) demodStatus_->setText(tr("Starting AM…"));
+    else demodStatus_->setText(tr("Demodulation stopped"));
+    QString recordingText;
+    switch (rec.phase) {
+    case RecordingPhase::Idle: recordingText = tr("Not recording"); break;
+    case RecordingPhase::Recording: recordingText = tr("Recording IQ"); break;
+    case RecordingPhase::Finalizing: recordingText = tr("Finalizing recording…"); break;
+    case RecordingPhase::Completed: recordingText = tr("Recording saved"); break;
+    case RecordingPhase::Failed: recordingText = tr("Recording stopped with error: %1").arg(q(rec.error)); break;
+    }
+    if (rec.phase != RecordingPhase::Idle) {
+        recordingText += tr(" · %1 samples · %2 MiB")
+            .arg(QLocale().toString(static_cast<qulonglong>(rec.samples)))
+            .arg(static_cast<double>(rec.samples) * sizeof(IqSample) / (1024.0 * 1024.0), 0, 'f', 1);
+        recordingText += QStringLiteral("\n") + QDir::toNativeSeparators(q(rec.basePath));
+    }
+    recordingStatusLabel_->setText(recordingText);
+    if (!state.error.empty()) iqStatus_->setText(tr("Stream error: %1").arg(q(state.error)));
+    else if (state.active) iqStatus_->setText(tr("Receiving CF32 IQ — automatic while receiver is open"));
+    else iqStatus_->setText(tr("Stopped"));
+    iqCounters_->setText(tr("Received: %1 · Consumed: %2 · IQ RMS: %3\n"
+                           "Rate (recent): %4 MS/s · Average: %5 MS/s · Elapsed: %6 s\n"
+                           "Queue drops (samples): %7 · Hardware overflows: %8 · Corruptions: %9\n"
+                           "Timeouts: %10 · Zero reads: %11")
+        .arg(QLocale().toString(static_cast<qulonglong>(state.received)))
+        .arg(QLocale().toString(static_cast<qulonglong>(state.consumed)))
+        .arg(state.rms, 0, 'f', 4)
+        .arg(state.measuredRate / 1e6, 0, 'f', 3)
+        .arg(state.averageRate / 1e6, 0, 'f', 6)
+        .arg(state.elapsedSeconds, 0, 'f', 3)
+        .arg(QLocale().toString(static_cast<qulonglong>(state.queueDropped)))
+        .arg(QLocale().toString(static_cast<qulonglong>(state.overflows)))
+        .arg(QLocale().toString(static_cast<qulonglong>(state.corruptions)))
+        .arg(QLocale().toString(static_cast<qulonglong>(state.timeouts)))
+        .arg(QLocale().toString(static_cast<qulonglong>(state.zeroReads))));
+    refreshControls();
 }
 void MainWindow::renderSettings(const std::optional<Snapshot>& snapshot) {
+    const int previousScroll = scroll_->verticalScrollBar()->value();
+    stoppedOnlyControls_.clear();
     delete scroll_->takeWidget();
     auto* content = new QWidget;
     auto* layout = new QVBoxLayout(content);
@@ -285,6 +531,7 @@ void MainWindow::renderSettings(const std::optional<Snapshot>& snapshot) {
         auto* channel = new QComboBox(content); channel->setObjectName(QStringLiteral("channelSelector"));
         for (std::size_t i = 0; i < snapshot->channelCount; ++i) channel->addItem(QString::number(static_cast<qulonglong>(i)));
         channel->setCurrentIndex(static_cast<int>(snapshot->channel));
+        stoppedOnlyControls_.push_back(channel);
         channelRow->addWidget(channel, 1); layout->addLayout(channelRow);
         connect(channel, &QComboBox::activated, this, [this](int i) { if (i >= 0) send({Operation::SelectChannel, static_cast<std::size_t>(i), {}, {}}); });
         std::map<std::string, QFormLayout*> groups;
@@ -296,6 +543,7 @@ void MainWindow::renderSettings(const std::optional<Snapshot>& snapshot) {
                 it = groups.emplace(setting.group, form).first;
             }
             auto* wrapper = new QWidget(content);
+            if (setting.changePolicy == ChangePolicy::StoppedOnly) stoppedOnlyControls_.push_back(wrapper);
             auto* field = new QHBoxLayout(wrapper); field->setContentsMargins(0, 0, 0, 0);
             std::function<std::string()> getValue;
             auto* apply = new QPushButton(tr("Apply"), wrapper);
@@ -391,12 +639,16 @@ void MainWindow::renderSettings(const std::optional<Snapshot>& snapshot) {
             }
             field->addWidget(apply);
             connect(apply, &QPushButton::clicked, this, [this, id = setting.id, getValue] { send({Operation::Write, 0, id, getValue()}); });
-            wrapper->setToolTip(description(setting));
+            auto tooltip = description(setting);
+            if (!tooltip.isEmpty()) tooltip += '\n';
+            tooltip += setting.changePolicy == ChangePolicy::Live ? tr("Adjustable during IQ acquisition.") : tr("Automatically restarts IQ acquisition; unavailable while recording.");
+            wrapper->setToolTip(tooltip);
             const auto units = displayUnits(setting);
             it->second->addRow(q(setting.label) + (units.isEmpty() ? QString{} : QStringLiteral(" (%1)").arg(units)), wrapper);
         }
         layout->addStretch(1);
     }
     scroll_->setWidget(content);
+    scroll_->verticalScrollBar()->setValue(previousScroll);
 }
 }

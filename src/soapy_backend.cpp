@@ -1,6 +1,9 @@
 #include "device_backend.hpp"
 #include <SoapySDR/Device.hpp>
 #include <SoapySDR/Constants.h>
+#include <SoapySDR/Formats.h>
+#include <SoapySDR/Errors.h>
+#include <exception>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -50,6 +53,9 @@ class SoapyBackend final : public Backend {
     using Writer = std::function<void(const std::string&)>;
     SoapySDR::KwargsList discovered_;
     std::unique_ptr<SoapySDR::Device, Deleter> device_;
+    SoapySDR::Stream* stream_ = nullptr;
+    std::size_t mtu_ = 0;
+    bool streamFaulted_ = false;
     std::string name_;
     std::size_t channel_ = 0;
     std::map<std::string, std::pair<Setting, Writer>> writers_;
@@ -84,6 +90,7 @@ class SoapyBackend final : public Backend {
         s.group = std::move(group); s.value = number(value); s.ranges = std::move(allowed);
         s.type = SettingType::Real;
         s.presentation = presentation;
+        if (presentation == Presentation::Gain) s.changePolicy = ChangePolicy::Live;
         if (std::all_of(s.ranges.begin(), s.ranges.end(), [](const Range& r) { return r.minimum == r.maximum; })) {
             s.type = SettingType::Choice;
             for (const auto& r : s.ranges) s.choices.push_back({number(r.minimum), number(r.minimum)});
@@ -133,7 +140,19 @@ public:
     std::vector<DeviceInfo> scan() override {
         discovered_ = SoapySDR::Device::enumerate();
         std::vector<DeviceInfo> out;
-        for (const auto& args : discovered_) out.push_back({label(args)});
+        for (const auto& args : discovered_) {
+            std::string id;
+            const auto driver = args.find("driver");
+            const auto serial = args.find("serial");
+            if (driver != args.end() && serial != args.end() && !serial->second.empty())
+                id = driver->second + ":" + serial->second;
+            out.push_back({label(args), std::move(id)});
+        }
+        // Some dongles ship with the same serial. Don't apply a profile to
+        // indistinguishable devices discovered together.
+        std::map<std::string, std::size_t> counts;
+        for (const auto& info : out) ++counts[info.profileId];
+        for (auto& info : out) if (counts[info.profileId] > 1) info.profileId.clear();
         return out;
     }
     void open(std::size_t index) override {
@@ -142,9 +161,59 @@ public:
         std::unique_ptr<SoapySDR::Device, Deleter> next(SoapySDR::Device::make(args));
         if (!next) throw std::runtime_error("SoapySDR could not open this device");
         if (next->getNumChannels(SOAPY_SDR_RX) == 0) throw std::runtime_error("This device has no RX channels");
-        name_ = std::move(name); channel_ = 0; device_ = std::move(next);
+        name_ = std::move(name); channel_ = 0; device_ = std::move(next); streamFaulted_ = false;
     }
-    void close() override { writers_.clear(); device_.reset(); }
+    ~SoapyBackend() override { try { stopStream(); } catch (...) {} }
+    void close() override {
+        try { stopStream(); }
+        catch (...) { writers_.clear(); device_.reset(); throw; }
+        writers_.clear(); device_.reset();
+    }
+    void startStream() override {
+        if (!device_ || stream_) throw std::logic_error("Cannot start RX stream");
+        if (streamFaulted_) throw std::logic_error("Previous stream cleanup failed; close and reopen the receiver");
+        auto* next = device_->setupStream(SOAPY_SDR_RX, SOAPY_SDR_CF32, {channel_});
+        if (!next) throw std::runtime_error("SoapySDR setupStream returned no stream");
+        try {
+            mtu_ = device_->getStreamMTU(next);
+            if (mtu_ == 0) throw std::runtime_error("Invalid RX stream MTU");
+            const int result = device_->activateStream(next);
+            if (result != 0) throw std::runtime_error(std::string("activateStream: ") + SoapySDR_errToStr(result));
+        } catch (...) {
+            try { device_->closeStream(next); } catch (...) { streamFaulted_ = true; }
+            throw;
+        }
+        stream_ = next;
+    }
+    ReadResult readStream(std::span<IqSample> samples) override {
+        if (!stream_) throw std::logic_error("RX stream is not active");
+        void* buffers[] = {samples.data()};
+        int flags = 0;
+        long long timeNs = 0;
+        const auto limit = std::min(samples.size(), mtu_);
+        const int result = device_->readStream(stream_, buffers, limit, flags, timeNs, 100000);
+        if (result == SOAPY_SDR_TIMEOUT) return {};
+        if (result == 0) return {ReadKind::Empty, 0, {}, false, false};
+        if (result == SOAPY_SDR_OVERFLOW) return {ReadKind::Overflow, 0, {}, false, false};
+        if (result == SOAPY_SDR_CORRUPTION) return {ReadKind::Corruption, 0, {}, false, false};
+        if (result < 0) throw std::runtime_error(std::string("readStream: ") + SoapySDR_errToStr(result));
+        if (static_cast<std::size_t>(result) > limit) throw std::runtime_error("Driver returned an invalid IQ sample count");
+        return {ReadKind::Samples, static_cast<std::size_t>(result),
+            (flags & SOAPY_SDR_HAS_TIME) ? std::optional<long long>{timeNs} : std::nullopt,
+            (flags & SOAPY_SDR_END_ABRUPT) != 0, (flags & SOAPY_SDR_END_BURST) != 0};
+    }
+    void stopStream() override {
+        if (!stream_) return;
+        auto* stream = std::exchange(stream_, nullptr);
+        std::exception_ptr failure;
+        try {
+            const int result = device_->deactivateStream(stream);
+            if (result != 0) throw std::runtime_error(std::string("deactivateStream: ") + SoapySDR_errToStr(result));
+        } catch (...) { failure = std::current_exception(); }
+        try { device_->closeStream(stream); }
+        catch (...) { if (!failure) failure = std::current_exception(); }
+        if (failure) { streamFaulted_ = true; std::rethrow_exception(failure); }
+    }
     void selectChannel(std::size_t ch) override {
         if (!device_ || ch >= device_->getNumChannels(SOAPY_SDR_RX)) throw std::out_of_range("Invalid RX channel");
         channel_ = ch;
@@ -200,6 +269,7 @@ public:
             if (!device_->hasGainMode(rx, ch)) return;
             Setting s; s.id = "agc"; s.label = "Automatic gain"; s.group = "Gain";
             s.type = SettingType::Boolean; s.value = device_->getGainMode(rx, ch) ? "true" : "false";
+            s.changePolicy = ChangePolicy::Live;
             add(out, std::move(s), [this, ch](const std::string& v) { device_->setGainMode(rx, ch, v == "true"); });
         });
         query(out, "Overall gain", [&] {
@@ -224,6 +294,27 @@ public:
         if (!device_) throw std::logic_error("No open device");
         // Let the driver coordinate RF, LO and its internal DDC as appropriate.
         device_->setFrequency(SOAPY_SDR_RX, channel_, hz);
+    }
+    void refreshLiveSettings(Snapshot& snapshot) override {
+        if (!device_) throw std::logic_error("No open device");
+        // A change of one gain stage can affect the overall gain and vice versa.
+        // Avoid probing unrelated device settings while the RX stream is active.
+        std::string errors;
+        for (auto& setting : snapshot.settings) {
+            if (setting.changePolicy != ChangePolicy::Live) continue;
+            try {
+                if (setting.id == "agc") setting.value = device_->getGainMode(SOAPY_SDR_RX, channel_) ? "true" : "false";
+                else if (setting.id == "gain") setting.value = number(device_->getGain(SOAPY_SDR_RX, channel_));
+                else if (setting.id.starts_with("gain:")) setting.value = number(device_->getGain(SOAPY_SDR_RX, channel_, setting.id.substr(5)));
+            } catch (const std::exception& e) {
+                if (!errors.empty()) errors += "; ";
+                errors += setting.label + ": " + e.what();
+            } catch (...) {
+                if (!errors.empty()) errors += "; ";
+                errors += setting.label + ": unknown error";
+            }
+        }
+        if (!errors.empty()) throw std::runtime_error("Live gain read-back failed (last known values shown): " + errors);
     }
     void write(const std::string& id, const std::string& value) override {
         const auto& [setting, writer] = writers_.at(id);

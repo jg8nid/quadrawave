@@ -1,0 +1,171 @@
+#include "sigmf_recorder.hpp"
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QUuid>
+#include <QtEndian>
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <limits>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+
+namespace qw {
+namespace {
+static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
+static_assert(sizeof(IqSample) == 8);
+std::runtime_error fileError(const char* action, const QFileDevice& file) {
+    return std::runtime_error(std::string(action) + ": " + file.errorString().toStdString());
+}
+}
+
+struct SigmfRecorder::Impl {
+    IqQueue queue;
+    QString base;
+    std::string hardware;
+    double rate, center;
+    std::atomic<bool> ending{false}, done{false};
+    std::atomic<std::uint64_t> written{0};
+    mutable std::mutex mutex;
+    std::string reason, error;
+    QDateTime firstArrival; // producer sets before publishing first block
+    bool first = true;
+    std::optional<long long> nextTime;
+    std::jthread thread;
+
+    Impl(std::string directory, std::string hw, double sampleRate, double centerFreq)
+        : base(QDir(QString::fromStdString(directory)).absoluteFilePath(
+              QStringLiteral("quadrawave_") + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd_HHmmss_zzz")) +
+              QStringLiteral("Z_") + QUuid::createUuid().toString(QUuid::Id128))),
+          hardware(std::move(hw)), rate(sampleRate), center(centerFreq),
+          thread([this] { write(); }) {}
+
+    void finish(std::string message) {
+        if (ending.exchange(true)) return;
+        { std::lock_guard lock(mutex); reason = std::move(message); }
+        queue.finish();
+    }
+
+    void write() noexcept {
+        const auto part = base + QStringLiteral(".sigmf-data.part");
+        const auto dataPath = base + QStringLiteral(".sigmf-data");
+        const auto metaPath = base + QStringLiteral(".sigmf-meta");
+        try {
+            if (!QFileInfo(QFileInfo(base).absolutePath()).isDir())
+                throw std::runtime_error("Recording directory does not exist");
+            QFile data(part);
+            if (!data.open(QIODevice::WriteOnly | QIODevice::NewOnly)) throw fileError("Open IQ recording", data);
+            // For native little-endian IEEE float the standard complex layout
+            // already is interleaved I,Q. Convert explicitly on big-endian.
+            std::array<quint32, iqBlockSize * 2> littleEndian{};
+            while (const auto* block = queue.waitRead()) {
+                const auto bytes = static_cast<qint64>(block->count * sizeof(IqSample));
+                const char* source = reinterpret_cast<const char*>(block->samples.data());
+                if constexpr (std::endian::native != std::endian::little) {
+                    for (std::size_t i = 0; i < block->count; ++i) {
+                        littleEndian[2 * i] = qToLittleEndian(std::bit_cast<quint32>(block->samples[i].real()));
+                        littleEndian[2 * i + 1] = qToLittleEndian(std::bit_cast<quint32>(block->samples[i].imag()));
+                    }
+                    source = reinterpret_cast<const char*>(littleEndian.data());
+                }
+                qint64 offset = 0;
+                while (offset < bytes) {
+                    const auto n = data.write(source + offset, bytes - offset);
+                    if (n <= 0) throw fileError("Write IQ recording", data);
+                    offset += n;
+                }
+                written.fetch_add(block->count, std::memory_order_relaxed);
+                queue.releaseRead();
+            }
+            if (!data.flush()) throw fileError("Flush IQ recording", data);
+            data.close();
+            if (data.error() != QFileDevice::NoError) throw fileError("Close IQ recording", data);
+            std::string stopReason;
+            { std::lock_guard lock(mutex); stopReason = reason; }
+            if (written.load() == 0) {
+                QFile::remove(part);
+                throw std::runtime_error(stopReason.empty() ? "No IQ samples recorded" : stopReason);
+            }
+            QJsonObject global{
+                {QStringLiteral("core:datatype"), QStringLiteral("cf32_le")},
+                {QStringLiteral("core:version"), QStringLiteral("1.2.5")},
+                {QStringLiteral("core:sample_rate"), rate},
+                {QStringLiteral("core:num_channels"), 1},
+                {QStringLiteral("core:hw"), QString::fromStdString(hardware)},
+                {QStringLiteral("core:recorder"), QStringLiteral("Quadrawave")},
+                {QStringLiteral("core:description"), QStringLiteral("First sample UTC estimated from host read arrival; not hardware UTC.") +
+                    (stopReason.empty() ? QString{} : QStringLiteral(" Recording ended early: ") + QString::fromStdString(stopReason))}
+            };
+            QJsonObject capture{
+                {QStringLiteral("core:sample_start"), 0},
+                {QStringLiteral("core:frequency"), center},
+                {QStringLiteral("core:datetime"), firstArrival.toString(Qt::ISODateWithMs)}
+            };
+            const auto metadata = QJsonDocument(QJsonObject{
+                {QStringLiteral("global"), global},
+                {QStringLiteral("captures"), QJsonArray{capture}},
+                {QStringLiteral("annotations"), QJsonArray{}}
+            }).toJson(QJsonDocument::Indented);
+            // Write metadata to a temporary file first; never overwrite an
+            // existing pair. Publish the data before committing the metadata.
+            QSaveFile meta(metaPath);
+            if (QFileInfo::exists(metaPath) || !meta.open(QIODevice::WriteOnly)) throw fileError("Open SigMF metadata", meta);
+            if (meta.write(metadata) != metadata.size()) throw fileError("Write SigMF metadata", meta);
+            if (!QFile::rename(part, dataPath)) throw std::runtime_error("Cannot finalize SigMF data file");
+            if (!meta.commit()) {
+                QFile::rename(dataPath, part);
+                throw fileError("Finalize SigMF metadata", meta);
+            }
+            if (!stopReason.empty()) { std::lock_guard lock(mutex); error = std::move(stopReason); }
+        } catch (const std::exception& e) {
+            std::lock_guard lock(mutex); error = e.what();
+        } catch (...) {
+            std::lock_guard lock(mutex); error = "Unknown recording error";
+        }
+        done.store(true, std::memory_order_release);
+    }
+};
+
+SigmfRecorder::SigmfRecorder(std::string directory, std::string hardware, double rate, double center)
+    : impl_(std::make_unique<Impl>(std::move(directory), std::move(hardware), rate, center)) {}
+SigmfRecorder::~SigmfRecorder() { finish(); join(); }
+bool SigmfRecorder::accepting() const { return !impl_->ending.load() && !impl_->done.load(std::memory_order_acquire); }
+void SigmfRecorder::finish(std::string reason) { impl_->finish(std::move(reason)); }
+void SigmfRecorder::join() { if (impl_->thread.joinable()) impl_->thread.join(); }
+void SigmfRecorder::enqueue(const IqBlock& block) {
+    if (!accepting()) return;
+    if (block.hardwareTimeNs && impl_->nextTime &&
+        std::abs(static_cast<double>(*block.hardwareTimeNs) - static_cast<double>(*impl_->nextTime)) > 2.0e9 / impl_->rate) {
+        finish("Hardware timestamp discontinuity");
+        return;
+    }
+    auto* slot = impl_->queue.tryWrite();
+    if (!slot) { finish("Recording queue full; stopped before dropping samples"); return; }
+    if (impl_->first) {
+        impl_->firstArrival = QDateTime::currentDateTimeUtc();
+        impl_->first = false;
+    }
+    if (block.hardwareTimeNs) impl_->nextTime = *block.hardwareTimeNs + std::llround(static_cast<double>(block.count) * 1e9 / impl_->rate);
+    else impl_->nextTime.reset();
+    slot->count = block.count;
+    std::copy_n(block.samples.begin(), block.count, slot->samples.begin());
+    impl_->queue.publish();
+}
+RecordingStatus SigmfRecorder::status() const {
+    RecordingStatus out;
+    out.samples = impl_->written.load(std::memory_order_relaxed);
+    out.basePath = impl_->base.toStdString();
+    const bool done = impl_->done.load(std::memory_order_acquire);
+    { std::lock_guard lock(impl_->mutex); out.error = done ? impl_->error : impl_->reason; }
+    out.phase = done ? (out.error.empty() ? RecordingPhase::Completed : RecordingPhase::Failed)
+                     : (impl_->ending.load() ? RecordingPhase::Finalizing : RecordingPhase::Recording);
+    return out;
+}
+}
