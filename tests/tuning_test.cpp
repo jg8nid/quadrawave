@@ -1,0 +1,55 @@
+#include "tuning_controller.hpp"
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+
+namespace {
+void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
+template<class F> void rejects(F&& callback, const char* message) {
+    try { std::forward<F>(callback)(); } catch (const std::exception&) { return; }
+    throw std::runtime_error(message);
+}
+void cases() {
+    qw::TuningController controller;
+    qw::TuningCapabilities caps{100e6, 2e6, 1e6, {{50e6, 200e6, 1}}};
+    controller.synchronize(caps, true);
+    check(controller.state().usableHalfWidthHz == 450e3, "analog bandwidth and guard must constrain IQ band");
+    const auto inBand = controller.plan(100.2e6);
+    check(!inBand.newCenterHz, "in-band requests must not retune hardware");
+    controller.commit(inBand);
+    check(controller.state().offsetHz == 200e3, "positive offset");
+    const auto retune = controller.plan(99e6);
+    check(retune.newCenterHz == 99e6, "out of band request must plan retuning");
+    caps.centerHz = 99.001e6;
+    controller.synchronize(caps);
+    controller.commit(retune);
+    check(controller.state().offsetHz == -1000.0, "actual read-back rather than requested center");
+    const auto force = controller.plan(99e6, true);
+    check(force.newCenterHz == 99e6, "explicit recenter even within usable band");
+    rejects([&] { (void)controller.plan(300e6); }, "unsupported frequency accepted");
+    caps.sampleRateHz = 1000;
+    controller.synchronize(caps);
+    check(controller.state().receiveHz == caps.centerHz, "out of band RX reset after sample rate reduction");
+    rejects([&] { controller.commit(retune); }, "read-back outside usable band accepted");
+    caps = {10e6, 2e6, std::nullopt, {{10e6, 10e6, 0}}};
+    controller.synchronize(caps, true);
+    check(!controller.state().centerTunable, "fixed device classified as tunable");
+    const auto fixed = controller.plan(9.5e6);
+    controller.commit(fixed);
+    check(!fixed.newCenterHz && controller.state().offsetHz == -500e3, "fixed-band offset");
+    rejects([&] { (void)controller.plan(12e6); }, "fixed device permitted out-of-band tune");
+    rejects([&] { (void)controller.plan(9.5e6, true); }, "fixed device permitted recenter");
+    rejects([&] { (void)controller.plan(std::numeric_limits<double>::infinity()); }, "infinite frequency accepted");
+    controller.synchronize({}, true);
+    check(!controller.state().centerHz && !controller.state().receiveHz, "unknown center should not imply zero");
+    rejects([&] { (void)controller.plan(10e6); }, "unknown center/ranges permitted tune");
+    controller.synchronize({100e6, std::nullopt, std::nullopt, {{50e6, 200e6, 1}}}, true);
+    check(controller.plan(100.001e6).newCenterHz == 100.001e6, "unknown IQ width should not assume in-band reception");
+}
+}
+int main() {
+    try { cases(); } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+    return 0;
+}
