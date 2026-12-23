@@ -20,6 +20,7 @@ class QButtonGroup;
 class QFormLayout;
 class QTreeWidget;
 class QGroupBox;
+class QTextEdit;
 
 namespace qw {
 class FrequencyEdit;
@@ -145,12 +146,12 @@ private:
     QComboBox* recordingFormat_ = nullptr;
     QPushButton* startRecording_ = nullptr;
     QPushButton* stopRecording_ = nullptr;
-    QLabel* recordingDirLabel_ = nullptr;
-    QLabel* recordingStatusLabel_ = nullptr;
+    QTextEdit* recordingDirLabel_ = nullptr;
+    QTextEdit* recordingStatusLabel_ = nullptr;
     QString recordingDirectory_;
     RecordingPhase recordingPhase_ = RecordingPhase::Idle;
     QPushButton *chooseAudioRecordingDir_=nullptr,*startAudioRecording_=nullptr,*stopAudioRecording_=nullptr;
-    QLabel *audioRecordingDirLabel_=nullptr,*audioRecordingStatusLabel_=nullptr;
+    QTextEdit *audioRecordingDirLabel_=nullptr,*audioRecordingStatusLabel_=nullptr;
     QComboBox* audioRecordingFormat_=nullptr;
     QString audioRecordingDirectory_;
     RecordingPhase audioRecordingPhase_=RecordingPhase::Idle;

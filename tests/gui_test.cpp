@@ -34,6 +34,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
+#include <QTextEdit>
+#include <QTextDocument>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 #include <QTest>
@@ -465,6 +467,38 @@ private slots:
             QCOMPARE(QJsonDocument::fromJson(meta.readAll()).object().value("global").toObject().value("core:datatype").toString(),QStringLiteral("ci8"));
         }
         qw::MainWindow restored;QCOMPARE(restored.findChild<QComboBox*>("iqRecordingFormat")->currentData().toInt(),static_cast<int>(qw::IqRecordingFormat::Ci8));
+    }
+    void recordingDoesNotExpandPane() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        const auto path=dir.filePath(QString(180,QLatin1Char('x')));QVERIFY(QDir().mkpath(path));
+        QSettings settings;settings.setValue(QStringLiteral("sigmf/directory"),path);settings.setValue(QStringLiteral("audioRecording/directory"),path);
+        qw::MainWindow window;window.resize(1280,960);window.show();
+        auto* split=window.findChild<QSplitter*>("receiverSplit");auto* pane=window.findChild<QScrollArea*>("receiverControls");
+        auto* iqDir=window.findChild<QTextEdit*>("iqRecordingDirectory");auto* afDir=window.findChild<QTextEdit*>("audioRecordingDirectory");
+        auto* iqStatus=window.findChild<QTextEdit*>("recordingStatus");auto* afStatus=window.findChild<QTextEdit*>("audioRecordingStatus");
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");
+        auto* startIq=window.findChild<QPushButton*>("startRecordingButton");auto* stopIq=window.findChild<QPushButton*>("stopRecordingButton");
+        auto* startDemod=window.findChild<QPushButton*>("startDemodButton");auto* stopDemod=window.findChild<QPushButton*>("stopDemodButton");
+        auto* startAf=window.findChild<QPushButton*>("startAudioRecordingButton");auto* stopAf=window.findChild<QPushButton*>("stopAudioRecordingButton");
+        auto* sink=window.findChild<QComboBox*>("audioSink");
+        QVERIFY(split&&pane&&iqDir&&afDir&&iqStatus&&afStatus&&scan&&open&&startIq&&stopIq&&startDemod&&stopDemod&&startAf&&stopAf&&sink);
+        split->setSizes({950,300});QCoreApplication::processEvents();
+        const int originalWidth=pane->width();QVERIFY(originalWidth<=305);
+        QCOMPARE(iqDir->toPlainText(),QDir::toNativeSeparators(path));QCOMPARE(afDir->toPlainText(),QDir::toNativeSeparators(path));
+        QVERIFY(iqDir->height()>iqDir->fontMetrics().height());QVERIFY(afDir->height()>afDir->fontMetrics().height());
+        QTRY_COMPARE(pane->horizontalScrollBar()->maximum(),0);
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();QTRY_VERIFY(startIq->isEnabled());
+        startIq->click();QTRY_VERIFY(stopIq->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(iqStatus->toPlainText().contains(path),5000);
+        QVERIFY(iqStatus->height()>iqStatus->fontMetrics().height()*2);
+        QCOMPARE(pane->width(),originalWidth);QCOMPARE(pane->horizontalScrollBar()->maximum(),0);
+        sink->setCurrentIndex(sink->findData("null"));QTRY_VERIFY(startDemod->isEnabled());startDemod->click();QTRY_VERIFY(stopDemod->isEnabled());
+        QTRY_VERIFY(startAf->isEnabled());startAf->click();QTRY_VERIFY(stopAf->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(afStatus->toPlainText().contains(path),5000);
+        QVERIFY(afStatus->height()>afStatus->fontMetrics().height()*2);
+        QCOMPARE(pane->width(),originalWidth);QCOMPARE(pane->horizontalScrollBar()->maximum(),0);
+        stopAf->click();QTRY_VERIFY(startAf->isEnabled());stopIq->click();QTRY_VERIFY(startIq->isEnabled());
+        QCOMPARE(pane->width(),originalWidth);QCOMPARE(pane->horizontalScrollBar()->maximum(),0);
     }
 };
 QTEST_MAIN(GuiTest)

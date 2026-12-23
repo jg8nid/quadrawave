@@ -50,6 +50,8 @@
 #include <QSplitter>
 #include <QSpinBox>
 #include <QTimer>
+#include <QTextEdit>
+#include <QTextDocument>
 #include <QTreeWidget>
 #include <QHeaderView>
 #include <QVBoxLayout>
@@ -85,6 +87,38 @@ void centerFormFields(QFormLayout* form) {
         }
     }
     form->invalidate();
+}
+// Recording paths may contain very long, unbroken names. Wrap them without
+// inserting characters into the selectable text or expanding the side pane.
+class WrappingDisplay final : public QTextEdit {
+public:
+    explicit WrappingDisplay(const QString& text,QWidget* parent):QTextEdit(parent) {
+        setReadOnly(true);setFrameShape(QFrame::NoFrame);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        document()->setDocumentMargin(0);
+        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        setStyleSheet(QStringLiteral("QTextEdit { background: transparent; }"));
+        setTextInteractionFlags(Qt::TextSelectableByMouse|Qt::TextSelectableByKeyboard);
+        connect(document(),&QTextDocument::contentsChanged,this,[this]{adjustHeight();});
+        setPlainText(text);adjustHeight();
+    }
+protected:
+    void resizeEvent(QResizeEvent* event) override {QTextEdit::resizeEvent(event);adjustHeight();}
+    void changeEvent(QEvent* event) override {
+        QTextEdit::changeEvent(event);
+        if(event->type()==QEvent::FontChange || event->type()==QEvent::StyleChange)adjustHeight();
+    }
+private:
+    void adjustHeight() {
+        if(viewport()->width()<=0)return;
+        document()->setTextWidth(viewport()->width());
+        const int height=std::max(fontMetrics().height(),static_cast<int>(std::ceil(document()->size().height())))+2*frameWidth();
+        if(height!=minimumHeight() || height!=maximumHeight())setFixedHeight(height);
+    }
+};
+void setDisplayText(QTextEdit* display,const QString& text) {
+    if(display->toPlainText()!=text)display->setPlainText(text);
 }
 // The popup's list retains its own arrow-key navigation; only a closed
 // spectrum combo redirects arrows to the frequency step controls.
@@ -937,16 +971,16 @@ MainWindow::MainWindow() {
     audioRecordingFormat_->setCurrentIndex(savedAudioFormat>=0?savedAudioFormat:0);
     auto* audioFormatRow=new QHBoxLayout;audioFormatRow->addWidget(new QLabel(tr("Format"),audioRecordGroup));audioFormatRow->addWidget(audioRecordingFormat_,1);
     audioFormatRow->setObjectName(QStringLiteral("audioFormatRow"));centerRowContents(audioFormatRow);
-    audioRecordingDirLabel_=new QLabel(audioRecordingDirectory_.isEmpty()?tr("No recording directory selected"):QDir::toNativeSeparators(audioRecordingDirectory_),audioRecordGroup);
-    audioRecordingDirLabel_->setTextFormat(Qt::PlainText);audioRecordingDirLabel_->setWordWrap(true);
+    audioRecordingDirLabel_=new WrappingDisplay(audioRecordingDirectory_.isEmpty()?tr("No recording directory selected"):QDir::toNativeSeparators(audioRecordingDirectory_),audioRecordGroup);
+    audioRecordingDirLabel_->setObjectName(QStringLiteral("audioRecordingDirectory"));
     auto* audioRecordButtons=new QVBoxLayout;
     startAudioRecording_=new WrappingButton(tr("Start recording"),audioRecordGroup);startAudioRecording_->setObjectName(QStringLiteral("startAudioRecordingButton"));
     stopAudioRecording_=new WrappingButton(tr("Stop recording"),audioRecordGroup);stopAudioRecording_->setObjectName(QStringLiteral("stopAudioRecordingButton"));
-    audioRecordingStatusLabel_=new QLabel(tr("Not recording"),audioRecordGroup);audioRecordingStatusLabel_->setObjectName(QStringLiteral("audioRecordingStatus"));audioRecordingStatusLabel_->setTextFormat(Qt::PlainText);audioRecordingStatusLabel_->setWordWrap(true);audioRecordingStatusLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    audioRecordingStatusLabel_=new WrappingDisplay(tr("Not recording"),audioRecordGroup);audioRecordingStatusLabel_->setObjectName(QStringLiteral("audioRecordingStatus"));
     audioRecordButtons->addWidget(startAudioRecording_);audioRecordButtons->addWidget(stopAudioRecording_);
     audioRecordButtons->setObjectName(QStringLiteral("audioRecordButtons"));
     audioRecordLayout->addWidget(chooseAudioRecordingDir_);audioRecordLayout->addWidget(audioRecordingDirLabel_);audioRecordLayout->addLayout(audioFormatRow);audioRecordLayout->addLayout(audioRecordButtons);audioRecordLayout->addWidget(audioRecordingStatusLabel_);controlLayout->addWidget(audioRecordGroup);
-    connect(chooseAudioRecordingDir_,&QPushButton::clicked,this,[this]{const auto dir=QFileDialog::getExistingDirectory(this,tr("Select audio recording directory"),audioRecordingDirectory_);if(dir.isEmpty())return;audioRecordingDirectory_=dir;QSettings().setValue(QStringLiteral("audioRecording/directory"),dir);audioRecordingDirLabel_->setText(QDir::toNativeSeparators(dir));refreshControls();});
+    connect(chooseAudioRecordingDir_,&QPushButton::clicked,this,[this]{const auto dir=QFileDialog::getExistingDirectory(this,tr("Select audio recording directory"),audioRecordingDirectory_);if(dir.isEmpty())return;audioRecordingDirectory_=dir;QSettings().setValue(QStringLiteral("audioRecording/directory"),dir);setDisplayText(audioRecordingDirLabel_,QDir::toNativeSeparators(dir));refreshControls();});
     connect(audioRecordingFormat_,&QComboBox::currentIndexChanged,this,[this]{QSettings().setValue(QStringLiteral("audioRecording/format"),audioRecordingFormat_->currentData());});
     connect(startAudioRecording_,&QPushButton::clicked,this,[this]{Command command{Operation::StartAudioRecording,0,{},audioRecordingDirectory_.toStdString()};command.audioFormat=static_cast<AudioFileFormat>(audioRecordingFormat_->currentData().toInt());send(std::move(command));});
     connect(stopAudioRecording_,&QPushButton::clicked,this,[this]{send({Operation::StopAudioRecording,0,{},{}});});
@@ -957,10 +991,8 @@ MainWindow::MainWindow() {
     chooseRecordingDir_->setObjectName(QStringLiteral("chooseRecordingDirectory"));
     QSettings recordingSettings;
     recordingDirectory_ = recordingSettings.value(QStringLiteral("sigmf/directory")).toString();
-    recordingDirLabel_ = new QLabel(recordingDirectory_.isEmpty() ? tr("No recording directory selected") : QDir::toNativeSeparators(recordingDirectory_), recordingGroup);
-    recordingDirLabel_->setTextFormat(Qt::PlainText);
-    recordingDirLabel_->setWordWrap(true);
-    recordingDirLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    recordingDirLabel_ = new WrappingDisplay(recordingDirectory_.isEmpty() ? tr("No recording directory selected") : QDir::toNativeSeparators(recordingDirectory_), recordingGroup);
+    recordingDirLabel_->setObjectName(QStringLiteral("iqRecordingDirectory"));
     directoryRow->addWidget(chooseRecordingDir_);
 
     recordingLayout->addLayout(directoryRow);
@@ -980,11 +1012,8 @@ MainWindow::MainWindow() {
     startRecording_->setObjectName(QStringLiteral("startRecordingButton"));
     stopRecording_ = new WrappingButton(tr("Stop recording"), recordingGroup);
     stopRecording_->setObjectName(QStringLiteral("stopRecordingButton"));
-    recordingStatusLabel_ = new QLabel(tr("Not recording"), recordingGroup);
+    recordingStatusLabel_ = new WrappingDisplay(tr("Not recording"), recordingGroup);
     recordingStatusLabel_->setObjectName(QStringLiteral("recordingStatus"));
-    recordingStatusLabel_->setTextFormat(Qt::PlainText);
-    recordingStatusLabel_->setWordWrap(true);
-    recordingStatusLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     recordingRow->addWidget(startRecording_); recordingRow->addWidget(stopRecording_);
     recordingRow->setObjectName(QStringLiteral("iqRecordButtons"));
     recordingLayout->addLayout(recordingRow);
@@ -997,7 +1026,7 @@ MainWindow::MainWindow() {
         recordingDirectory_ = selected;
         QSettings settings;
         settings.setValue(QStringLiteral("sigmf/directory"), selected);
-        recordingDirLabel_->setText(QDir::toNativeSeparators(selected));
+        setDisplayText(recordingDirLabel_,QDir::toNativeSeparators(selected));
         refreshControls();
     });
     connect(startRecording_, &QPushButton::clicked, this, [this] {
@@ -1771,7 +1800,7 @@ void MainWindow::renderStreamStatus() {
     case RecordingPhase::Failed:audioText=tr("Recording stopped with error: %1").arg(q(audioRec.error));break;
     }
     if(audioRec.phase!=RecordingPhase::Idle)audioText+=tr(" · %1 frames").arg(QLocale().toString(static_cast<qulonglong>(audioRec.samples)))+QStringLiteral("\n")+QDir::toNativeSeparators(q(audioRec.basePath));
-    audioRecordingStatusLabel_->setText(audioText);
+    setDisplayText(audioRecordingStatusLabel_,audioText);
     demodRunning_=state.demodRequested && state.demod.error.empty();
     updateSpectrumPassband(demodRunning_ && state.demod.active?&state.demod:nullptr);
     if(!state.demod.error.empty()) demodStatus_->setText(tr("Demodulation error: %1").arg(q(state.demod.error)));
@@ -1842,7 +1871,7 @@ void MainWindow::renderStreamStatus() {
             .arg(static_cast<double>(rec.samples) * rec.bytesPerSample / (1024.0 * 1024.0), 0, 'f', 1);
         recordingText += QStringLiteral("\n") + QDir::toNativeSeparators(q(rec.basePath));
     }
-    recordingStatusLabel_->setText(recordingText);
+    setDisplayText(recordingStatusLabel_,recordingText);
     if (!state.error.empty()) iqStatus_->setText(tr("Stream error: %1").arg(q(state.error)));
     else if (state.playbackEnded) iqStatus_->setText(tr("SigMF playback finished — restart from the File menu"));
     else if (state.active && deviceSnapshot_ && deviceSnapshot_->playback) {
