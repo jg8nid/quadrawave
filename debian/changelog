@@ -1,3 +1,12 @@
+quadrawave (0.3.0-1) unstable; urgency=medium
+
+  * Add the Middle DSP AGC setting; renumber persisted AGC values.
+    Previous Slow settings and bookmarks must be reviewed after upgrading.
+  * Improve bookmark details and category ordering, and update filter defaults.
+  * Refactor shared demodulator and application code and extend test coverage.
+
+ -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Thu, 24 Dec 2026 06:10:55 +0900
+
 quadrawave (0.2.1-1) unstable; urgency=medium
 
   * Prevent long recording paths from expanding the control pane.

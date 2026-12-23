@@ -1,4 +1,5 @@
 #include "fm_demod.hpp"
+#include "demod_bandwidth.hpp"
 #include "audio_resampler.hpp"
 #include "channel_power.hpp"
 #include <algorithm>
@@ -57,8 +58,8 @@ struct FmDemod::Impl {
         if(us!=50 && us!=75) throw std::invalid_argument("FM de-emphasis must be 50 or 75 us");
     }
     void validate(double input,double shift,double width) const {
-        if(!std::isfinite(input)||!std::isfinite(shift)||!std::isfinite(width)||
-            input<200000 || input>100e6 || width<150000 || width>250000 ||
+        if(!std::isfinite(input)||!std::isfinite(shift)||!validDemodBandwidth(DemodMode::BroadcastFmMono,width)||
+            input<200000 || input>100e6 ||
             std::abs(shift)+width/2>input/2)
             throw std::invalid_argument("BC FM channel is outside the supported IQ bandwidth");
     }
@@ -190,8 +191,8 @@ struct NbfmDemod::Impl {
     std::vector<Biquad<float>> af;
     std::vector<float> intermediate;
     void validate(double input,double shift,double bw) const {
-        if(!std::isfinite(input)||!std::isfinite(shift)||!std::isfinite(bw)||
-           input<32000||input>100e6||bw<8000||bw>25000||std::abs(shift)+bw/2>input/2)
+        if(!std::isfinite(input)||!std::isfinite(shift)||!validDemodBandwidth(DemodMode::NBFM,bw)||
+           input<32000||input>100e6||std::abs(shift)+bw/2>input/2)
             throw std::invalid_argument("NBFM channel is outside the supported IQ bandwidth");
     }
 };

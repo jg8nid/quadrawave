@@ -1,4 +1,5 @@
 #include "device_worker.hpp"
+#include "demod_bandwidth.hpp"
 #include "iq_level.hpp"
 #include "sigmf_recorder.hpp"
 #include "audio_recorder.hpp"
@@ -398,8 +399,7 @@ void DeviceWorker::run(std::stop_token stop) {
                 const bool rewind=command->operation==Operation::StartDemod && replaying && status.playbackEnded;
                 if(!session && !rewind) throw std::logic_error("No active IQ stream");
                 const auto mode=command->operation==Operation::StartDemod?command->mode:demodConfig->mode;
-                const double minimum=isFm(mode)?150000:isSsb(mode)?1500:mode==DemodMode::NBFM?8000:mode==DemodMode::CW?100:2000, maximum=isFm(mode)?250000:isSsb(mode)?4000:mode==DemodMode::NBFM?25000:mode==DemodMode::CW?1000:12000;
-                if(!std::isfinite(command->bandwidthHz) || command->bandwidthHz<minimum || command->bandwidthHz>maximum ||
+                if(!validDemodBandwidth(mode,command->bandwidthHz) ||
                    (isSsb(mode) && (!std::isfinite(command->ssbLowCut)||command->ssbLowCut<50||command->ssbLowCut>1000)))
                     throw std::logic_error("Invalid demodulation passband");
                 if(mode==DemodMode::NBFM && (!cachedSnapshot->tuning.sampleRateHz || *cachedSnapshot->tuning.sampleRateHz<32000))

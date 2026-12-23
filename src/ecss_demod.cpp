@@ -1,4 +1,5 @@
 #include "ecss_demod.hpp"
+#include "demod_bandwidth.hpp"
 #include "audio_resampler.hpp"
 #include "channel_power.hpp"
 #include <algorithm>
@@ -74,7 +75,7 @@ EcssDemod::EcssDemod(EcssSideband sideband):impl_(std::make_unique<Impl>(sideban
 EcssDemod::~EcssDemod()=default;
 void EcssDemod::configure(double rate,double offset,double bandwidth) {
     if(!std::isfinite(rate)||rate<16000||rate>100e6||!std::isfinite(offset)||
-        !std::isfinite(bandwidth)||bandwidth<2000||bandwidth>12000||
+        !validDemodBandwidth(DemodMode::ECSS,bandwidth)||
         !passbandFits(DemodMode::ECSS,offset,bandwidth,rate/2))
         throw std::invalid_argument("ECSS channel is outside the supported IQ bandwidth");
     auto& s=*impl_;
@@ -102,7 +103,7 @@ void EcssDemod::setAudioCorrectionPpm(double ppm) { impl_->resampler.setCorrecti
 void EcssDemod::setBandwidth(double bandwidth) {
     auto& s=*impl_;
     if(!s.resampler.configured()) throw std::logic_error("ECSS demodulator is not configured");
-    if(!std::isfinite(bandwidth)||bandwidth<2000||bandwidth>12000||
+    if(!validDemodBandwidth(DemodMode::ECSS,bandwidth)||
         !passbandFits(DemodMode::ECSS,s.offset,bandwidth,s.inputRate/2))
         throw std::invalid_argument("ECSS channel is outside the supported IQ bandwidth");
     if(bandwidth!=s.bandwidth) { s.bandwidth=bandwidth; s.rebuildFilter(); s.fade=0; }

@@ -23,8 +23,8 @@ std::span<const float> DspAgc::process(std::span<const float> input,unsigned cha
     if(mode==DspAgcMode::Off && gain_==1) { power_=0; return input; }
     const bool enabled=mode!=DspAgcMode::Off;
     const float detect=smoothing(.03);
-    const float attack=smoothing(mode==DspAgcMode::Fast?.005:.015);
-    const float release=smoothing(mode==DspAgcMode::Fast?.15:.80);
+    const float attack=smoothing(mode==DspAgcMode::Fast?.005:mode==DspAgcMode::Middle?.010:.015);
+    const float release=smoothing(mode==DspAgcMode::Fast?.15:mode==DspAgcMode::Middle?.35:.80);
     const float bypass=smoothing(.01);
     output_.resize(input.size());
     for(std::size_t i=0;i<input.size();i+=channels) {

@@ -1,4 +1,5 @@
 #include "band_plan.hpp"
+#include "demod_bandwidth.hpp"
 #include <QCoreApplication>
 #include <QSettings>
 #include <QVariantMap>
@@ -20,18 +21,12 @@
 #include <QIcon>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <tuple>
 
 namespace qw {
 namespace {
 QString id() {return QUuid::createUuid().toString(QUuid::WithoutBraces);}
-std::pair<int,int> widthRange(DemodMode mode) {
-    if(mode==DemodMode::CW) return {100,1000};
-    if(isFm(mode)) return {150000,250000};
-    if(isSsb(mode)) return {1500,4000};
-    if(mode==DemodMode::NBFM) return {8000,25000};
-    return {2000,12000};
-}
 std::optional<qint64> integer(const QVariant& v) {
     bool ok=false; const auto n=v.toString().toLongLong(&ok); return ok?std::optional<qint64>(n):std::nullopt;
 }
@@ -67,7 +62,7 @@ std::optional<BandPlan> editOne(QWidget* parent,BandPlan b) {
         if(ok) {candidate.lowHz=*l;candidate.highHz=*h;candidate.stepHz=*s;candidate.originHz=*o;candidate.initialHz=i;}
         const int m=mode->currentData().toInt(); candidate.mode=m>=0?std::optional<DemodMode>(static_cast<DemodMode>(m)):std::nullopt;
         candidate.bandwidthHz.reset();
-        if(candidate.mode && !bw->text().trimmed().isEmpty()) {if(!width || *width<1 || *width>250000) ok=false; else candidate.bandwidthHz=static_cast<int>(*width);}
+        if(candidate.mode && !bw->text().trimmed().isEmpty()) {if(!width || *width<1 || *width>std::numeric_limits<int>::max()) ok=false; else candidate.bandwidthHz=static_cast<int>(*width);}
         candidate.color=QColor(color->text());candidate.priority=priority->value();
         if(candidate.lastHz && !candidate.contains(*candidate.lastHz)) candidate.lastHz.reset();
         if(!ok || !candidate.valid()) {QMessageBox::warning(&dlg,QCoreApplication::translate("BandPlan","Invalid band"),QCoreApplication::translate("BandPlan","Enter a name, ordered frequencies, a positive step, a valid color and a bandwidth supported by the selected mode. Optional frequencies must be inside the band.")); return;}
@@ -80,7 +75,7 @@ std::optional<BandPlan> editOne(QWidget* parent,BandPlan b) {
 bool BandPlan::valid() const {
     if(id.isEmpty() || name.trimmed().isEmpty() || lowHz<0 || highHz<=lowHz || highHz>maxBandHz || stepHz<=0 || stepHz>maxBandHz || originHz<0 || originHz>maxBandHz || !color.isValid() || (initialHz&&!contains(*initialHz)) || (lastHz&&!contains(*lastHz))) return false;
     if(mode && (static_cast<int>(*mode)<0 || static_cast<std::size_t>(*mode)>=demodModeCount)) return false;
-    if(bandwidthHz) {if(!mode) return false; const auto [lo,hi]=widthRange(*mode); if(*bandwidthHz<lo || *bandwidthHz>hi) return false;}
+    if(bandwidthHz && (!mode || !validDemodBandwidth(*mode,*bandwidthHz))) return false;
     return true;
 }
 qint64 BandPlan::targetHz() const {
@@ -125,7 +120,7 @@ BandPlans loadBandPlans() {
         b.initialHz=integer(m.value("initial"));b.lastHz=integer(m.value("last"));
         const auto mode=integer(m.value("mode")); if(mode && *mode>=0 && *mode<static_cast<qint64>(demodModeCount)) b.mode=static_cast<DemodMode>(*mode);
         else if(mode && *mode!=-1) continue;
-        const auto width=integer(m.value("bandwidth")); if(width && *width>0 && *width<=250000) b.bandwidthHz=static_cast<int>(*width); else if(width) continue;
+        const auto width=integer(m.value("bandwidth")); if(width && *width>0 && *width<=std::numeric_limits<int>::max()) b.bandwidthHz=static_cast<int>(*width); else if(width) continue;
         b.color=QColor(m.value("color").toString()); b.priority=m.value("priority").toInt();
         if(b.valid() && std::none_of(bands.begin(),bands.end(),[&](const BandPlan& x){return x.id==b.id;})) bands.append(std::move(b));
     }

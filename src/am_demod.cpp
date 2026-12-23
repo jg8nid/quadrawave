@@ -1,4 +1,5 @@
 #include "am_demod.hpp"
+#include "demod_bandwidth.hpp"
 #include "audio_resampler.hpp"
 #include "channel_power.hpp"
 #include <algorithm>
@@ -53,8 +54,8 @@ struct AmDemod::Impl {
 AmDemod::AmDemod():impl_(std::make_unique<Impl>()) {}
 AmDemod::~AmDemod()=default;
 void AmDemod::configure(double rate, double offset, double bandwidth) {
-    if (!std::isfinite(rate)||!std::isfinite(offset)||!std::isfinite(bandwidth)||
-        rate < 16000 || rate > 100e6 || bandwidth < 2000 || bandwidth > 12000 ||
+    if (!std::isfinite(rate)||!std::isfinite(offset)||!validDemodBandwidth(DemodMode::AM,bandwidth)||
+        rate < 16000 || rate > 100e6 ||
         std::abs(offset)+bandwidth/2 > rate*0.5)
         throw std::invalid_argument("AM channel is outside the supported IQ bandwidth");
     auto& s=*impl_;
@@ -76,7 +77,7 @@ void AmDemod::setAudioCorrectionPpm(double ppm) { impl_->resampler.setCorrection
 void AmDemod::setBandwidth(double bandwidth) {
     auto& s=*impl_;
     if(!s.resampler.configured()) throw std::logic_error("AM demodulator is not configured");
-    if(!std::isfinite(bandwidth) || bandwidth<2000 || bandwidth>12000 ||
+    if(!validDemodBandwidth(DemodMode::AM,bandwidth) ||
         std::abs(s.offset)+bandwidth/2>s.inputRate*0.5)
         throw std::invalid_argument("AM channel is outside the supported IQ bandwidth");
     if(bandwidth==s.bandwidth) return;

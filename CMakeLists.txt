@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Quadrawave VERSION 0.2.1 LANGUAGES CXX)
+project(Quadrawave VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -58,10 +58,18 @@ endif()
 install(FILES "${pocketfft_dir}/LICENSE.md" "${pocketfft_dir}/NOTICE.txt"
     DESTINATION share/doc/quadrawave/pocketfft)
 
-add_executable(quadrawave
-    src/main.cpp src/main_window.cpp src/main_window_rig.cpp src/rig_control.cpp src/main_window.hpp src/ui_language.cpp src/audio_recorder.cpp src/sigmf_recorder.cpp src/sigmf_backend.cpp src/device_profile.cpp src/device_setting_policy.cpp src/device_worker.cpp src/tuning_controller.cpp src/am_demod.cpp src/fm_demod.cpp src/ssb_demod.cpp src/cw_demod.cpp src/ecss_demod.cpp src/dsp_agc.cpp src/af_output.cpp ${quadrawave_audio_source} src/spectrum_widget.cpp src/waterfall_widget.cpp src/band_plan.cpp src/bookmarks.cpp src/data_transfer.cpp src/frequency_edit.cpp src/s_meter_widget.cpp assets/quadrawave.qrc
+set(quadrawave_common_sources
+    src/main_window.cpp src/main_window_rig.cpp src/main_window.hpp src/rig_control.cpp src/ui_language.cpp
+    src/audio_recorder.cpp src/sigmf_recorder.cpp src/sigmf_backend.cpp
+    src/device_profile.cpp src/device_setting_policy.cpp src/device_worker.cpp src/tuning_controller.cpp
+    src/am_demod.cpp src/fm_demod.cpp src/ssb_demod.cpp src/cw_demod.cpp src/ecss_demod.cpp src/dsp_agc.cpp
+    src/af_output.cpp ${quadrawave_audio_source} src/spectrum_widget.cpp src/waterfall_widget.cpp
+    src/band_plan.cpp src/bookmarks.cpp src/data_transfer.cpp src/frequency_edit.cpp src/s_meter_widget.cpp
+    assets/quadrawave.qrc
 )
+add_executable(quadrawave src/main.cpp ${quadrawave_common_sources})
 set_target_properties(quadrawave PROPERTIES AUTOMOC ON AUTORCC ON)
+target_compile_definitions(quadrawave PRIVATE QUADRAWAVE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(quadrawave PRIVATE Qt6::Widgets Qt6::Network Threads::Threads quadrawave_spectrum)
 if(QUADRAWAVE_WITH_SOAPYSDR)
     find_package(SoapySDR 0.8 REQUIRED CONFIG)
@@ -168,9 +176,20 @@ if(QUADRAWAVE_TRANSLATION_LANGUAGES)
 endif()
 
 include(CTest)
+if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/debian/changelog")
+    find_program(DPKG_PARSECHANGELOG_EXECUTABLE dpkg-parsechangelog)
+    if(DPKG_PARSECHANGELOG_EXECUTABLE)
+        add_test(NAME debian_version_consistency
+            COMMAND "${CMAKE_COMMAND}"
+                "-DPROJECT_VERSION=${PROJECT_VERSION}"
+                "-DCHANGELOG=${CMAKE_CURRENT_SOURCE_DIR}/debian/changelog"
+                "-DDPKG_PARSECHANGELOG=${DPKG_PARSECHANGELOG_EXECUTABLE}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_debian_version.cmake")
+    endif()
+endif()
 if(BUILD_TESTING AND NOT QUADRAWAVE_WITH_SOAPYSDR)
     find_package(Qt6 6.4.2 REQUIRED COMPONENTS Test)
-    add_executable(quadrawave_gui_test tests/gui_test.cpp src/main_window.cpp src/main_window_rig.cpp src/rig_control.cpp src/ui_language.cpp src/audio_recorder.cpp src/sigmf_recorder.cpp src/sigmf_backend.cpp src/device_profile.cpp src/device_setting_policy.cpp src/device_worker.cpp src/tuning_controller.cpp src/am_demod.cpp src/fm_demod.cpp src/ssb_demod.cpp src/cw_demod.cpp src/ecss_demod.cpp src/dsp_agc.cpp src/af_output.cpp ${quadrawave_audio_source} src/spectrum_widget.cpp src/waterfall_widget.cpp src/band_plan.cpp src/bookmarks.cpp src/data_transfer.cpp src/frequency_edit.cpp src/s_meter_widget.cpp assets/quadrawave.qrc src/simulated_backend.cpp)
+    add_executable(quadrawave_gui_test tests/gui_test.cpp ${quadrawave_common_sources} src/simulated_backend.cpp)
     set_target_properties(quadrawave_gui_test PROPERTIES AUTOMOC ON AUTORCC ON)
     target_include_directories(quadrawave_gui_test PRIVATE src)
     target_compile_definitions(quadrawave_gui_test PRIVATE QUADRAWAVE_SIMULATION=1)

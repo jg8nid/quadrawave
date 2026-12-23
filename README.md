@@ -4,6 +4,8 @@ Quadrawave is a receive-only software-defined radio application built with Qt an
 
 Linux is the current development platform; an RTL-SDR Blog V4 has been used for hardware testing. Other SoapySDR devices may work, but their features and behavior depend on the installed driver. Windows builds and system audio output have not yet been verified; the Windows audio backend is not implemented.
 
+**Upgrading to v0.3.0:** AGC values have changed. Slow settings and bookmarks saved with v0.2.1 or earlier are read as Middle; review them and reselect Slow where needed. This also applies to imported older exports. See [HowToUse.md](HowToUse.md) for details.
+
 ## Features
 
 - AM, ECSS (synchronous AM), CW, SSB, NFM, and broadcast FM demodulation; broadcast FM supports mono and stereo.

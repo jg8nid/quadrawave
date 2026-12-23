@@ -18,3 +18,7 @@ The package uses the SoapySDR backend. The libsamplerate and PulseAudio
 libraries and pactl are loaded or executed at runtime and are therefore
 listed explicitly as dependencies rather than relying on shlibs detection.
 A SoapySDR module compatible with the receiver is also required.
+
+When dpkg-parsechangelog is available, the CTest suite checks that the
+upstream version in debian/changelog matches the CMake project version.
+Debian/Ubuntu revisions and upstream snapshot suffixes are allowed.

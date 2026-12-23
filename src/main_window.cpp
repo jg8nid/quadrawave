@@ -1,6 +1,7 @@
 #include <QSignalBlocker>
 #include "main_window.hpp"
 #include "frequency_edit.hpp"
+#include "demod_bandwidth.hpp"
 #include "button_text_layout.hpp"
 #include "spectrum_widget.hpp"
 #include "waterfall_widget.hpp"
@@ -262,7 +263,7 @@ QString dspAgcKey(DemodMode mode) {
 DspAgcMode savedDspAgc(DemodMode mode) {
     bool ok=false;
     const int value=QSettings().value(dspAgcKey(mode),static_cast<int>(defaultDspAgc(mode))).toInt(&ok);
-    return ok && value>=0 && value<=static_cast<int>(DspAgcMode::Slow)?static_cast<DspAgcMode>(value):defaultDspAgc(mode);
+    return ok && validDspAgcMode(value)?static_cast<DspAgcMode>(value):defaultDspAgc(mode);
 }
 
 // AF software gain in dB relative to unity; the step below -60 dB is mute.
@@ -740,9 +741,12 @@ MainWindow::MainWindow() {
     ssbLowCut_->setRange(50,1000);ssbLowCut_->setSingleStep(50);ssbLowCut_->setSuffix(tr(" Hz"));ssbLowCut_->setValue(300);
     amLayout->addRow(tr("Low cut frequency"),ssbLowCut_);
     ssbHighCut_=new QSpinBox(amGroup);ssbHighCut_->setObjectName(QStringLiteral("ssbHighCut"));
-    ssbHighCut_->setRange(1550,5000);ssbHighCut_->setSingleStep(50);ssbHighCut_->setSuffix(tr(" Hz"));ssbHighCut_->setValue(2700);
+    {const auto [minimum,maximum]=demodBandwidthRange(DemodMode::USB);ssbHighCut_->setRange(ssbLowCut_->minimum()+minimum,ssbLowCut_->maximum()+maximum);}
+    ssbHighCut_->setSingleStep(50);ssbHighCut_->setSuffix(tr(" Hz"));ssbHighCut_->setValue(static_cast<int>(ssbLowCutHz)+defaultSsbBandwidthHz);
     amLayout->addRow(tr("High cut frequency"),ssbHighCut_);
-    cwBandwidth_=new QSpinBox(amGroup);cwBandwidth_->setObjectName(QStringLiteral("cwBandwidth"));cwBandwidth_->setRange(100,1000);cwBandwidth_->setSingleStep(50);cwBandwidth_->setSuffix(tr(" Hz"));cwBandwidth_->setValue(500);
+    cwBandwidth_=new QSpinBox(amGroup);cwBandwidth_->setObjectName(QStringLiteral("cwBandwidth"));
+    {const auto [minimum,maximum]=demodBandwidthRange(DemodMode::CW);cwBandwidth_->setRange(minimum,maximum);}
+    cwBandwidth_->setSingleStep(50);cwBandwidth_->setSuffix(tr(" Hz"));cwBandwidth_->setValue(500);
     amLayout->addRow(tr("CW bandwidth"),cwBandwidth_);
     cwPitch_=new QSpinBox(amGroup);cwPitch_->setObjectName(QStringLiteral("cwPitch"));cwPitch_->setRange(500,1000);cwPitch_->setSingleStep(10);cwPitch_->setSuffix(tr(" Hz"));cwPitch_->setValue(std::clamp(QSettings().value(QStringLiteral("demod/cwPitch"),800).toInt(),500,1000));
     amLayout->addRow(tr("CW sidetone"),cwPitch_);
@@ -779,7 +783,7 @@ MainWindow::MainWindow() {
     amBandwidth_->setObjectName(QStringLiteral("amBandwidth"));
     for(int bw : {2000,3000,4000,5000,6000,8000,9000,10000,12000})
         amBandwidth_->addItem(tr("%1 kHz").arg(bw/1000),bw);
-    amBandwidth_->setCurrentIndex(4);
+    amBandwidth_->setCurrentIndex(amBandwidth_->findData(defaultAmBandwidthHz));
     bandwidthLabel_=new QLabel(tr("RF bandwidth"),amGroup);
     amLayout->addRow(bandwidthLabel_,amBandwidth_);
     const auto changeMode=[this](DemodMode mode) {
@@ -842,7 +846,8 @@ MainWindow::MainWindow() {
     connect(ssbHighCut_,&QSpinBox::editingFinished,this,applySsbCut);
     connect(ssbLowCut_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int low){
         if(!isSsb(configuredMode_))return;
-        const int high=std::clamp(ssbHighCut_->value(),low+1500,low+4000);
+        const auto [minimum,maximum]=demodBandwidthRange(DemodMode::USB);
+        const int high=std::clamp(ssbHighCut_->value(),low+minimum,low+maximum);
         updateSsbCutWidth(high-low);
     });
     connect(ssbHighCut_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int high){
@@ -864,6 +869,7 @@ MainWindow::MainWindow() {
     dspAgc_->setObjectName(QStringLiteral("dspAgc"));
     dspAgc_->addItem(tr("Off"),static_cast<int>(DspAgcMode::Off));
     dspAgc_->addItem(tr("Fast"),static_cast<int>(DspAgcMode::Fast));
+    dspAgc_->addItem(tr("Middle"),static_cast<int>(DspAgcMode::Middle));
     dspAgc_->addItem(tr("Slow"),static_cast<int>(DspAgcMode::Slow));
     dspAgc_->setCurrentIndex(dspAgc_->findData(static_cast<int>(savedDspAgc(configuredMode_))));
     dspAgc_->setToolTip(tr("Automatic AF level control after demodulation, independent of hardware AGC and AF volume."));
@@ -922,11 +928,8 @@ MainWindow::MainWindow() {
     bookmarkPanel_->setObjectName(QStringLiteral("bookmarkPanel"));
     auto* bookmarkLayout=new QVBoxLayout(bookmarkPanel_);
     bookmarkList_=new QTreeWidget(bookmarkPanel_);bookmarkList_->setObjectName(QStringLiteral("bookmarkList"));
-    bookmarkList_->setHeaderLabels({tr("Name"),tr("Frequency (Hz)")});
+    configureBookmarkColumns(bookmarkList_,tr("Name"),tr("Frequency (Hz)"));
     bookmarkList_->setMinimumHeight(130);bookmarkList_->setMaximumHeight(260);
-    bookmarkList_->header()->setStretchLastSection(false);
-    bookmarkList_->header()->setSectionResizeMode(0,QHeaderView::Stretch);
-    bookmarkList_->header()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
     bookmarkLayout->addWidget(bookmarkList_);
     editBookmarkButton_=new WrappingButton(tr("Edit selected bookmark…"),bookmarkPanel_);editBookmarkButton_->setObjectName(QStringLiteral("editSelectedBookmark"));bookmarkLayout->addWidget(editBookmarkButton_);
     connect(editBookmarkButton_,&QPushButton::clicked,this,[this]{auto* item=bookmarkList_->currentItem();if(item && item->parent())editBookmark(item->data(0,Qt::UserRole).toInt());});
@@ -1175,17 +1178,15 @@ MainWindow::MainWindow() {
         QSettings settings;
         const auto savedMode=settings.value(QStringLiteral("demod/mode"),static_cast<int>(DemodMode::AM)).toInt();
         if(savedMode>=0 && savedMode<static_cast<int>(demodModeCount)) setConfiguredMode(static_cast<DemodMode>(savedMode));
-        const auto widthSetting=[&](const char* key,int fallback,int low,int high){return std::clamp(settings.value(QLatin1String(key),fallback).toInt(),low,high);};
-        lastAmBandwidth_=widthSetting("demod/amBandwidth",lastAmBandwidth_,2000,12000);
-        lastEcssBandwidth_=widthSetting("demod/ecssBandwidth",lastEcssBandwidth_,2000,12000);
-        lastSsbBandwidth_=widthSetting("demod/ssbBandwidth",lastSsbBandwidth_,1500,4000);
-        lastNbfmBandwidth_=widthSetting("demod/nbfmBandwidth",lastNbfmBandwidth_,8000,25000);
-        lastFmBandwidth_=widthSetting("demod/fmBandwidth",lastFmBandwidth_,150000,250000);
-        lastCwBandwidth_=widthSetting("demod/cwBandwidth",lastCwBandwidth_,100,1000);
+        const auto widthSetting=[&](const char* key,int fallback,DemodMode mode){const auto [low,high]=demodBandwidthRange(mode);return std::clamp(settings.value(QLatin1String(key),fallback).toInt(),low,high);};
+        lastAmBandwidth_=widthSetting("demod/amBandwidth",lastAmBandwidth_,DemodMode::AM);
+        lastEcssBandwidth_=widthSetting("demod/ecssBandwidth",lastEcssBandwidth_,DemodMode::ECSS);
+        lastSsbBandwidth_=widthSetting("demod/ssbBandwidth",lastSsbBandwidth_,DemodMode::USB);
+        lastNbfmBandwidth_=widthSetting("demod/nbfmBandwidth",lastNbfmBandwidth_,DemodMode::NBFM);
+        lastFmBandwidth_=widthSetting("demod/fmBandwidth",lastFmBandwidth_,DemodMode::BroadcastFmMono);
+        lastCwBandwidth_=widthSetting("demod/cwBandwidth",lastCwBandwidth_,DemodMode::CW);
         const int width=settings.value(QStringLiteral("demod/bandwidth"),amBandwidth_->currentData()).toInt();
-        const int minWidth=isFm(configuredMode_)?150000:isSsb(configuredMode_)?1500:configuredMode_==DemodMode::NBFM?8000:configuredMode_==DemodMode::CW?100:2000;
-        const int maxWidth=isFm(configuredMode_)?250000:isSsb(configuredMode_)?4000:configuredMode_==DemodMode::NBFM?25000:configuredMode_==DemodMode::CW?1000:12000;
-        if(width>=minWidth && width<=maxWidth)selectDemod(configuredMode_,width);
+        if(validDemodBandwidth(configuredMode_,width))selectDemod(configuredMode_,width);
         const int side=ecssSideband_->findData(settings.value(QStringLiteral("demod/ecssSideband"),0));if(side>=0)ecssSideband_->setCurrentIndex(side);
         {const QSignalBlocker block(ssbLowCut_);ssbLowCut_->setValue(std::clamp(settings.value(QStringLiteral("demod/ssbLowCut"),300).toInt(),50,1000));}
         syncSsbCutControls();
@@ -1412,11 +1413,13 @@ void MainWindow::syncSsbCutControls() {
     if(!ssbHighCut_ || !ssbLowCut_ || !amBandwidth_ || !isSsb(configuredMode_))return;
     const int low=ssbLowCut_->value();
     const QSignalBlocker block(ssbHighCut_);
-    ssbHighCut_->setRange(low+1500,low+4000);
+    const auto [minimum,maximum]=demodBandwidthRange(DemodMode::USB);
+    ssbHighCut_->setRange(low+minimum,low+maximum);
     ssbHighCut_->setValue(low+amBandwidth_->currentData().toInt());
 }
 void MainWindow::updateSsbCutWidth(int width) {
-    width=std::clamp(width,1500,4000);
+    const auto [minimum,maximum]=demodBandwidthRange(DemodMode::USB);
+    width=std::clamp(width,minimum,maximum);
     {const QSignalBlocker block(amBandwidth_);amBandwidth_->setCurrentIndex(bandwidthIndex(amBandwidth_,width,tr("%1 kHz").arg(fixedDecimal(width/1000.0))));}
     syncSsbCutControls();
     if(!demodRunning_)updateSpectrumPassband();
@@ -1590,15 +1593,11 @@ void MainWindow::refreshBookmarkList() {
         if(category.isEmpty()&&indexes.isEmpty()) continue;
         groups.append({category,std::move(indexes)});
     }
-    std::stable_sort(groups.begin(),groups.end(),[&store](const Group& a,const Group& b) {
-        if(a.indexes.isEmpty())return false;
-        if(b.indexes.isEmpty())return true;
-        return store.entries[a.indexes.first()].frequency<store.entries[b.indexes.first()].frequency;
-    });
     for(const auto& [category,indexes]:groups) {
         auto* group=new QTreeWidgetItem(bookmarkList_,{category.isEmpty()?tr("Uncategorized"):category});
         for(const int i:indexes) {
             const auto& b=store.entries[i];auto* item=new QTreeWidgetItem(group,{b.name,QString::number(b.frequency)});
+            item->setTextAlignment(1,Qt::AlignRight|Qt::AlignVCenter);
             item->setData(0,Qt::UserRole,i);item->setToolTip(0,bookmarkDetails(b));item->setToolTip(1,bookmarkDetails(b));
         }
         group->setExpanded(true);

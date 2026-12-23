@@ -76,7 +76,12 @@ struct RecordingStatus {
 };
 enum class DemodMode { AM, BroadcastFmMono, BroadcastFmStereo, USB, LSB, NBFM, ECSS, CW };
 enum class EcssSideband { Both, Upper, Lower };
-enum class DspAgcMode { Off, Fast, Slow };
+// These sequential values are persisted in settings and bookmark exports.
+enum class DspAgcMode { Off=0, Fast=1, Middle=2, Slow=3 };
+inline constexpr bool validDspAgcMode(int value) noexcept {
+    return value==static_cast<int>(DspAgcMode::Off) || value==static_cast<int>(DspAgcMode::Fast) ||
+           value==static_cast<int>(DspAgcMode::Middle) || value==static_cast<int>(DspAgcMode::Slow);
+}
 inline constexpr std::size_t demodModeCount=8;
 inline constexpr DspAgcMode defaultDspAgc(DemodMode mode) {
     return mode==DemodMode::AM || mode==DemodMode::USB || mode==DemodMode::LSB || mode==DemodMode::ECSS || mode==DemodMode::CW
@@ -85,6 +90,8 @@ inline constexpr DspAgcMode defaultDspAgc(DemodMode mode) {
 using DspAgcSettings=std::array<std::atomic<DspAgcMode>,demodModeCount>;
 inline bool isSsb(DemodMode mode) { return mode==DemodMode::USB || mode==DemodMode::LSB; }
 inline constexpr double ssbLowCutHz=300;
+inline constexpr int defaultAmBandwidthHz=10000;
+inline constexpr int defaultSsbBandwidthHz=2700;
 inline bool passbandFits(DemodMode mode, double offset, double bandwidth, double halfWidth,double lowCut=ssbLowCutHz) {
     if(mode==DemodMode::USB) return offset+lowCut>=-halfWidth && offset+lowCut+bandwidth<=halfWidth;
     if(mode==DemodMode::LSB) return offset-lowCut-bandwidth>=-halfWidth && offset-lowCut<=halfWidth;

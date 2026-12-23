@@ -7,6 +7,8 @@
 #include <optional>
 
 namespace qw {
+// Hamlib dump_state filter lines, using the same limits as the receiver.
+QString rigFilterRows();
 struct RigRequest {
     QString command;
     QStringList args;

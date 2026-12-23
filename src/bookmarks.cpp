@@ -1,4 +1,5 @@
 #include "bookmarks.hpp"
+#include "demod_bandwidth.hpp"
 #include <QCoreApplication>
 #include <QSettings>
 #include <QVariantMap>
@@ -11,19 +12,35 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QTreeWidget>
+#include <QHeaderView>
 #include <QPushButton>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QSpinBox>
 #include <QRegularExpressionValidator>
 #include <QSignalBlocker>
+#include <QHash>
 #include <algorithm>
 
 namespace qw {
 QStringList bookmarkCategories(const BookmarkStore& store) {
     auto groups=store.categories;
     std::stable_sort(groups.begin(),groups.end(),[](const QString& a,const QString& b){return QString::localeAwareCompare(a,b)<0;});
-    groups.removeAll(QString{});groups.prepend(QString{});return groups;
+    groups.removeAll(QString{});
+    QHash<QString,qint64> minimums;
+    for(const auto& entry:store.entries) {
+        auto it=minimums.find(entry.category);
+        if(it==minimums.end())minimums.insert(entry.category,entry.frequency);
+        else if(entry.frequency<it.value())it.value()=entry.frequency;
+    }
+    if(minimums.contains(QString{}))groups.prepend(QString{});
+    std::stable_sort(groups.begin(),groups.end(),[&](const QString& a,const QString& b){
+        const auto left=minimums.constFind(a),right=minimums.constFind(b);
+        if(left==minimums.cend())return false;
+        if(right==minimums.cend())return true;
+        return left.value()<right.value();
+    });
+    return groups;
 }
 QVector<int> bookmarkIndexes(const BookmarkStore& store,const QString& category) {
     QVector<int> result;
@@ -44,20 +61,32 @@ QString bookmarkDetails(const Bookmark& b) {
     case DemodMode::BroadcastFmStereo:mode=QCoreApplication::translate("Bookmarks","WFM stereo");break;
     }
     const QStringList sides{QStringLiteral("DSB"),QStringLiteral("USB"),QStringLiteral("LSB")};
-    const QStringList agcs{QCoreApplication::translate("Bookmarks","Off"),QCoreApplication::translate("Bookmarks","Fast"),QCoreApplication::translate("Bookmarks","Slow")};
-    auto details=QCoreApplication::translate("Bookmarks","Frequency: %1 Hz\nMode: %2\nRF bandwidth: %3 Hz\nECSS sideband: %4\nWFM de-emphasis: %5 µs\nDSP AGC: %6\nSquelch: %7%").arg(b.frequency).arg(mode).arg(b.bandwidth).arg(sides.value(b.sideband)).arg(b.deemphasis).arg(agcs.value(b.agc)).arg(b.squelch);
+    const QStringList agcs{QCoreApplication::translate("Bookmarks","Off"),QCoreApplication::translate("Bookmarks","Fast"),QCoreApplication::translate("Bookmarks","Middle"),QCoreApplication::translate("Bookmarks","Slow")};
+    QStringList lines;
+    lines<<QCoreApplication::translate("Bookmarks","Frequency: %1 Hz").arg(b.frequency)
+         <<QCoreApplication::translate("Bookmarks","Mode: %1").arg(mode)
+         <<QCoreApplication::translate("Bookmarks","RF bandwidth: %1 Hz").arg(b.bandwidth);
+    if(b.mode==DemodMode::ECSS)lines<<QCoreApplication::translate("Bookmarks","ECSS sideband: %1").arg(sides.value(b.sideband));
+    if(isFm(b.mode))lines<<QCoreApplication::translate("Bookmarks","WFM de-emphasis: %1 µs").arg(b.deemphasis);
+    lines<<QCoreApplication::translate("Bookmarks","DSP AGC: %1").arg(agcs.value(b.agc));
+    if(b.mode==DemodMode::NBFM)lines<<QCoreApplication::translate("Bookmarks","Squelch: %1%").arg(b.squelch);
+    auto details=lines.join(QLatin1Char('\n'));
     if(isSsb(b.mode))details+=QStringLiteral("\n")+QCoreApplication::translate("Bookmarks","SSB low cut: %1 Hz").arg(b.ssbLowCut)+QStringLiteral("\n")+QCoreApplication::translate("Bookmarks","SSB high cut: %1 Hz").arg(b.ssbLowCut+b.bandwidth);
     if(b.mode==DemodMode::CW)details+=QStringLiteral("\n")+QCoreApplication::translate("Bookmarks","CW sidetone: %1 Hz").arg(b.cwPitch);
     return details;
 }
+void configureBookmarkColumns(QTreeWidget* tree,const QString& nameLabel,const QString& frequencyLabel) {
+    tree->setHeaderLabels({nameLabel,QStringLiteral("Hz")});
+    tree->headerItem()->setToolTip(1,frequencyLabel);
+    tree->headerItem()->setTextAlignment(1,Qt::AlignRight|Qt::AlignVCenter);
+    tree->header()->setStretchLastSection(false);
+    tree->header()->setSectionResizeMode(0,QHeaderView::Stretch);
+    tree->header()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
+}
 bool Bookmark::valid() const {
     const auto m=static_cast<int>(mode);
-    if(name.trimmed().isEmpty()||frequency<0||frequency>999999999999999LL||m<0||m>=static_cast<int>(demodModeCount)||sideband<0||sideband>2||(deemphasis!=50&&deemphasis!=75)||agc<0||agc>2||squelch<0||squelch>100||ssbLowCut<50||ssbLowCut>1000||cwPitch<500||cwPitch>1000) return false;
-    if(mode==DemodMode::CW)return bandwidth>=100&&bandwidth<=1000;
-    if(isFm(mode)) return bandwidth>=150000&&bandwidth<=250000;
-    if(isSsb(mode)) return bandwidth>=1500&&bandwidth<=4000;
-    if(mode==DemodMode::NBFM) return bandwidth>=8000&&bandwidth<=25000;
-    return bandwidth>=2000&&bandwidth<=12000;
+    if(name.trimmed().isEmpty()||frequency<0||frequency>999999999999999LL||m<0||m>=static_cast<int>(demodModeCount)||sideband<0||sideband>2||(deemphasis!=50&&deemphasis!=75)||!validDspAgcMode(agc)||squelch<0||squelch>100||ssbLowCut<50||ssbLowCut>1000||cwPitch<500||cwPitch>1000) return false;
+    return validDemodBandwidth(mode,bandwidth);
 }
 BookmarkStore loadBookmarks() {
     QSettings s;BookmarkStore store;store.categories=s.value(QStringLiteral("bookmarks/categories")).toStringList();
@@ -88,22 +117,26 @@ std::optional<Bookmark> addBookmarkDialog(QWidget* parent,const Bookmark& curren
     QComboBox mode(&dialog);mode.setObjectName("bookmarkMode");
     for(const auto& [m,label]:std::initializer_list<std::pair<DemodMode,const char*>>{{DemodMode::AM,QT_TRANSLATE_NOOP("Bookmarks","AM")},{DemodMode::ECSS,QT_TRANSLATE_NOOP("Bookmarks","ECSS")},{DemodMode::CW,QT_TRANSLATE_NOOP("Bookmarks","CW")},{DemodMode::USB,QT_TRANSLATE_NOOP("Bookmarks","USB")},{DemodMode::LSB,QT_TRANSLATE_NOOP("Bookmarks","LSB")},{DemodMode::NBFM,QT_TRANSLATE_NOOP("Bookmarks","NFM")},{DemodMode::BroadcastFmMono,QT_TRANSLATE_NOOP("Bookmarks","WFM mono")},{DemodMode::BroadcastFmStereo,QT_TRANSLATE_NOOP("Bookmarks","WFM stereo")}})mode.addItem(QCoreApplication::translate("Bookmarks",label),static_cast<int>(m));
     mode.setCurrentIndex(mode.findData(static_cast<int>(current.mode)));form.addRow(QCoreApplication::translate("Bookmarks","Mode"),&mode);
-    QSpinBox bandwidth(&dialog);bandwidth.setObjectName("bookmarkBandwidth");bandwidth.setRange(100,250000);bandwidth.setValue(current.bandwidth);bandwidth.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));form.addRow(QCoreApplication::translate("Bookmarks","RF bandwidth"),&bandwidth);
+    QSpinBox bandwidth(&dialog);bandwidth.setObjectName("bookmarkBandwidth");
+    {const auto [minimum,maximum]=demodBandwidthRange(current.mode);bandwidth.setRange(minimum,maximum);}
+    bandwidth.setValue(current.bandwidth);bandwidth.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));form.addRow(QCoreApplication::translate("Bookmarks","RF bandwidth"),&bandwidth);
     QSpinBox pitch(&dialog);pitch.setObjectName("bookmarkCwPitch");pitch.setRange(500,1000);pitch.setSingleStep(10);pitch.setValue(current.cwPitch);pitch.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));form.addRow(QCoreApplication::translate("Bookmarks","CW sidetone"),&pitch);
-    QSpinBox low(&dialog),high(&dialog);low.setObjectName("bookmarkSsbLowCut");high.setObjectName("bookmarkSsbHighCut");low.setRange(50,1000);low.setSingleStep(50);low.setValue(current.ssbLowCut);high.setRange(1550,5000);high.setSingleStep(50);high.setValue(current.ssbLowCut+(isSsb(current.mode)?current.bandwidth:2400));low.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));high.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));form.addRow(QCoreApplication::translate("Bookmarks","Low cut frequency"),&low);form.addRow(QCoreApplication::translate("Bookmarks","High cut frequency"),&high);
+    QSpinBox low(&dialog),high(&dialog);low.setObjectName("bookmarkSsbLowCut");high.setObjectName("bookmarkSsbHighCut");low.setRange(50,1000);low.setSingleStep(50);low.setValue(current.ssbLowCut);
+    const auto [ssbMin,ssbMax]=demodBandwidthRange(DemodMode::USB);
+    high.setRange(low.minimum()+ssbMin,low.maximum()+ssbMax);high.setSingleStep(50);high.setValue(current.ssbLowCut+(isSsb(current.mode)?current.bandwidth:defaultSsbBandwidthHz));low.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));high.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));form.addRow(QCoreApplication::translate("Bookmarks","Low cut frequency"),&low);form.addRow(QCoreApplication::translate("Bookmarks","High cut frequency"),&high);
     QComboBox side(&dialog);side.setObjectName("bookmarkEcssSideband");side.addItem(QStringLiteral("DSB"),0);side.addItem(QStringLiteral("USB"),1);side.addItem(QStringLiteral("LSB"),2);side.setCurrentIndex(side.findData(current.sideband));form.addRow(QCoreApplication::translate("Bookmarks","ECSS sideband"),&side);
     QComboBox deemphasis(&dialog);deemphasis.setObjectName("bookmarkDeemphasis");deemphasis.addItem(QStringLiteral("50 µs"),50);deemphasis.addItem(QStringLiteral("75 µs"),75);deemphasis.setCurrentIndex(deemphasis.findData(current.deemphasis));form.addRow(QCoreApplication::translate("Bookmarks","WFM de-emphasis"),&deemphasis);
-    QComboBox agc(&dialog);agc.setObjectName("bookmarkAgc");agc.addItem(QCoreApplication::translate("Bookmarks","Off"),0);agc.addItem(QCoreApplication::translate("Bookmarks","Fast"),1);agc.addItem(QCoreApplication::translate("Bookmarks","Slow"),2);agc.setCurrentIndex(agc.findData(current.agc));form.addRow(QCoreApplication::translate("Bookmarks","DSP AGC"),&agc);
+    QComboBox agc(&dialog);agc.setObjectName("bookmarkAgc");agc.addItem(QCoreApplication::translate("Bookmarks","Off"),static_cast<int>(DspAgcMode::Off));agc.addItem(QCoreApplication::translate("Bookmarks","Fast"),static_cast<int>(DspAgcMode::Fast));agc.addItem(QCoreApplication::translate("Bookmarks","Middle"),static_cast<int>(DspAgcMode::Middle));agc.addItem(QCoreApplication::translate("Bookmarks","Slow"),static_cast<int>(DspAgcMode::Slow));agc.setCurrentIndex(agc.findData(current.agc));form.addRow(QCoreApplication::translate("Bookmarks","DSP AGC"),&agc);
     QSpinBox squelch(&dialog);squelch.setObjectName("bookmarkSquelch");squelch.setRange(0,100);squelch.setSuffix(QStringLiteral(" %"));squelch.setValue(current.squelch);form.addRow(QCoreApplication::translate("Bookmarks","Squelch"),&squelch);
-    const auto updateHigh=[&]{const QSignalBlocker block(high);high.setRange(low.value()+1500,low.value()+4000);high.setValue(low.value()+bandwidth.value());};
-    const auto updateMode=[&]{const auto m=static_cast<DemodMode>(mode.currentData().toInt());const int lo=isFm(m)?150000:isSsb(m)?1500:m==DemodMode::NBFM?8000:m==DemodMode::CW?100:2000;const int hi=isFm(m)?250000:isSsb(m)?4000:m==DemodMode::NBFM?25000:m==DemodMode::CW?1000:12000;bandwidth.setRange(lo,hi);form.setRowVisible(&bandwidth,!isSsb(m));form.setRowVisible(&pitch,m==DemodMode::CW);form.setRowVisible(&low,isSsb(m));form.setRowVisible(&high,isSsb(m));form.setRowVisible(&side,m==DemodMode::ECSS);form.setRowVisible(&deemphasis,isFm(m));form.setRowVisible(&squelch,m==DemodMode::NBFM);updateHigh();};
+    const auto updateHigh=[&]{const QSignalBlocker block(high);high.setRange(low.value()+ssbMin,low.value()+ssbMax);high.setValue(low.value()+bandwidth.value());};
+    const auto updateMode=[&]{const auto m=static_cast<DemodMode>(mode.currentData().toInt());const auto [lo,hi]=demodBandwidthRange(m);bandwidth.setRange(lo,hi);form.setRowVisible(&bandwidth,!isSsb(m));form.setRowVisible(&pitch,m==DemodMode::CW);form.setRowVisible(&low,isSsb(m));form.setRowVisible(&high,isSsb(m));form.setRowVisible(&side,m==DemodMode::ECSS);form.setRowVisible(&deemphasis,isFm(m));form.setRowVisible(&squelch,m==DemodMode::NBFM);updateHigh();};
     auto previousMode=current.mode;
     QObject::connect(&mode,&QComboBox::currentIndexChanged,&dialog,[&]{
         const auto next=static_cast<DemodMode>(mode.currentData().toInt());
         const bool newCw=next==DemodMode::CW && previousMode!=DemodMode::CW;
         updateMode();if(newCw)bandwidth.setValue(500);previousMode=next;
     });
-    QObject::connect(&low,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){const int upper=std::clamp(high.value(),v+1500,v+4000);{const QSignalBlocker block(bandwidth);bandwidth.setValue(upper-v);}updateHigh();});
+    QObject::connect(&low,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){const int upper=std::clamp(high.value(),v+ssbMin,v+ssbMax);{const QSignalBlocker block(bandwidth);bandwidth.setValue(upper-v);}updateHigh();});
     QObject::connect(&high,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){const QSignalBlocker block(bandwidth);bandwidth.setValue(v-low.value());});
     updateMode();
     QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);layout.addWidget(&buttons);
@@ -116,9 +149,9 @@ std::optional<Bookmark> addBookmarkDialog(QWidget* parent,const Bookmark& curren
 }
 std::optional<Bookmark> manageBookmarksDialog(QWidget* parent,BookmarkStore& store) {
     auto working=store;std::optional<Bookmark> selected;QDialog dialog(parent);dialog.setObjectName("bookmarksDialog");dialog.setWindowTitle(QCoreApplication::translate("Bookmarks","Bookmarks"));dialog.resize(560,400);QVBoxLayout layout(&dialog);
-    QTreeWidget tree(&dialog);tree.setObjectName("bookmarksTree");tree.setHeaderLabels({QCoreApplication::translate("Bookmarks","Name"),QCoreApplication::translate("Bookmarks","Frequency (Hz)")});layout.addWidget(&tree);
+    QTreeWidget tree(&dialog);tree.setObjectName("bookmarksTree");configureBookmarkColumns(&tree,QCoreApplication::translate("Bookmarks","Name"),QCoreApplication::translate("Bookmarks","Frequency (Hz)"));layout.addWidget(&tree);
     QLabel details(&dialog);details.setObjectName("bookmarkDetails");details.setTextFormat(Qt::PlainText);details.setWordWrap(true);details.setText(QCoreApplication::translate("Bookmarks","Select a bookmark to view its settings."));layout.addWidget(&details);
-    const auto refresh=[&]{tree.clear();for(const auto& category:bookmarkCategories(working)){auto* group=new QTreeWidgetItem(&tree,{category.isEmpty()?QCoreApplication::translate("Bookmarks","Uncategorized"):category});group->setData(0,Qt::UserRole,-1);group->setData(0,Qt::UserRole+1,category);for(const int i:bookmarkIndexes(working,category)){const auto& b=working.entries[i];auto* item=new QTreeWidgetItem(group,{b.name,QString::number(b.frequency)});item->setData(0,Qt::UserRole,i);}group->setExpanded(true);}};
+    const auto refresh=[&]{tree.clear();for(const auto& category:bookmarkCategories(working)){auto* group=new QTreeWidgetItem(&tree,{category.isEmpty()?QCoreApplication::translate("Bookmarks","Uncategorized"):category});group->setData(0,Qt::UserRole,-1);group->setData(0,Qt::UserRole+1,category);for(const int i:bookmarkIndexes(working,category)){const auto& b=working.entries[i];auto* item=new QTreeWidgetItem(group,{b.name,QString::number(b.frequency)});item->setTextAlignment(1,Qt::AlignRight|Qt::AlignVCenter);item->setData(0,Qt::UserRole,i);}group->setExpanded(true);}};
     refresh();QHBoxLayout actions;layout.addLayout(&actions);
     QPushButton open(QCoreApplication::translate("Bookmarks","Recall"),&dialog),edit(QCoreApplication::translate("Bookmarks","Edit"),&dialog),remove(QCoreApplication::translate("Bookmarks","Delete"),&dialog),newCategory(QCoreApplication::translate("Bookmarks","New category"),&dialog),renameCategory(QCoreApplication::translate("Bookmarks","Rename category"),&dialog);open.setObjectName("recallBookmark");edit.setObjectName("editBookmark");remove.setObjectName("deleteBookmark");newCategory.setObjectName("newBookmarkCategory");renameCategory.setObjectName("renameBookmarkCategory");for(auto* b:{&open,&edit,&remove,&newCategory,&renameCategory})actions.addWidget(b);
     const auto index=[&]{auto* item=tree.currentItem();return item?item->data(0,Qt::UserRole).toInt():-1;};

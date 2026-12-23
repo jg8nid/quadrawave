@@ -23,6 +23,7 @@ class QGroupBox;
 class QTextEdit;
 
 namespace qw {
+inline constexpr int defaultWfmBandwidthHz=150000;
 class FrequencyEdit;
 class SpectrumWidget;
 class SMeterWidget;
@@ -130,7 +131,7 @@ private:
     QComboBox* fmDeemphasis_ = nullptr;
     QComboBox* ecssSideband_ = nullptr;
     QLabel* bandwidthLabel_ = nullptr;
-    int lastAmBandwidth_=6000, lastFmBandwidth_=200000, lastSsbBandwidth_=2400, lastNbfmBandwidth_=12500, lastEcssBandwidth_=6000;
+    int lastAmBandwidth_=defaultAmBandwidthHz, lastFmBandwidth_=defaultWfmBandwidthHz, lastSsbBandwidth_=defaultSsbBandwidthHz, lastNbfmBandwidth_=12500, lastEcssBandwidth_=defaultAmBandwidthHz;
     int lastCwBandwidth_=500;
     DemodMode configuredMode_=DemodMode::AM;
     QPushButton* scanAudio_ = nullptr;

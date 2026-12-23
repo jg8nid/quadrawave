@@ -20,6 +20,10 @@ Device settings and the receive frequency are saved for identifiable receivers. 
 2. Select AM, ECSS, CW, SSB, NFM, or WFM in the demodulation panel. Set any mode-specific options, including sideband, filter width, squelch, or FM audio as appropriate.
 3. Select an audio output and set the AF volume. Select **Start demodulation**; use **Stop demodulation** to stop listening while leaving IQ acquisition active.
 
+**DSP AGC** adjusts the demodulated audio independently of hardware gain and AF volume. Select Off, Fast, Middle, or Slow; Middle uses approximately 10 ms gain-reduction and 350 ms gain-recovery time constants. The AGC setting can also be saved with a bookmark.
+
+AGC values were renumbered when Middle was added. Settings and bookmarks saved with Slow in version 0.2.1 or earlier are interpreted as Middle; review and reselect Slow where needed. Settings or bookmarks using the intermediate development build's Middle value are interpreted as Slow. The same applies when importing older exports.
+
 The **+** and **−** buttons step within the active band. The up/down keys can also step the frequency. Scrolling over a digit in the frequency display changes that digit. Frequency limits and available settings depend on the attached receiver.
 
 For CW, the displayed receive frequency is the signal's carrier frequency. The sidetone is adjustable from 500 to 1,000 Hz (default 800 Hz), and the receive bandwidth from 100 to 1,000 Hz (default 500 Hz). Changing the sidetone does not change the receive frequency.

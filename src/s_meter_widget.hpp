@@ -12,7 +12,6 @@ public:
     void setReference(std::optional<double> s9Dbfs);
     std::optional<double> reading() const { return reading_; }
     std::optional<double> reference() const { return reference_; }
-    double needlePosition() const noexcept { return needlePosition_; }
     QSize sizeHint() const override { return {340,minimumHeight()}; }
 protected:
     void paintEvent(QPaintEvent*) override;

@@ -1,4 +1,5 @@
 #include "ssb_demod.hpp"
+#include "demod_bandwidth.hpp"
 #include "audio_resampler.hpp"
 #include "channel_power.hpp"
 #include <algorithm>
@@ -59,7 +60,7 @@ void SsbDemod::configureWithSsbLowCut(double rate,double offset,double bandwidth
 void SsbDemod::configure(double rate,double offset,double bandwidth) {
     auto& s=*impl_;
     if(!std::isfinite(rate)||rate<16000||rate>100e6||!std::isfinite(offset)||
-       !std::isfinite(bandwidth)||bandwidth<1500||bandwidth>4000||
+       !validDemodBandwidth(DemodMode::USB,bandwidth)||
        !passbandFits(s.sign>0?DemodMode::USB:DemodMode::LSB,offset,bandwidth,rate/2,s.lowCut))
         throw std::invalid_argument("SSB channel is outside the supported IQ bandwidth");
     s.inputRate=rate; s.offset=offset; s.bandwidth=0;
@@ -77,7 +78,7 @@ void SsbDemod::setAudioCorrectionPpm(double ppm) { impl_->resampler.setCorrectio
 void SsbDemod::setBandwidth(double bandwidth) {
     auto& s=*impl_;
     if(!s.resampler.configured()) throw std::logic_error("SSB demodulator is not configured");
-    if(!std::isfinite(bandwidth)||bandwidth<1500||bandwidth>4000||
+    if(!validDemodBandwidth(DemodMode::USB,bandwidth)||
        !passbandFits(s.sign>0?DemodMode::USB:DemodMode::LSB,s.offset,bandwidth,s.inputRate/2,s.lowCut))
         throw std::invalid_argument("SSB channel is outside the supported IQ bandwidth");
     if(s.bandwidth==bandwidth) return;
@@ -104,7 +105,7 @@ void SsbDemod::setSsbLowCut(double hz) {
 void SsbDemod::setSsbPassband(double bandwidth,double lowCut) {
     auto& s=*impl_;
     if(!s.resampler.configured() || !std::isfinite(lowCut) || lowCut<50 || lowCut>1000 ||
-       !std::isfinite(bandwidth) || bandwidth<1500 || bandwidth>4000 ||
+       !validDemodBandwidth(DemodMode::USB,bandwidth) ||
        !passbandFits(s.sign>0?DemodMode::USB:DemodMode::LSB,s.offset,bandwidth,s.inputRate/2,lowCut))
         throw std::invalid_argument("SSB channel is outside the supported IQ bandwidth");
     if(s.lowCut==lowCut && s.bandwidth==bandwidth)return;

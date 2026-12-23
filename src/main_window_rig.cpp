@@ -1,4 +1,5 @@
 #include "main_window.hpp"
+#include "demod_bandwidth.hpp"
 #include <QComboBox>
 #include <QSlider>
 #include <cmath>
@@ -29,20 +30,24 @@ std::optional<DemodMode> modeFor(const QString& name,DemodMode current) {
     if(name=="WFM") return isFm(current)?current:DemodMode::BroadcastFmMono;
     return {};
 }
-std::pair<int,int> bandwidthRange(DemodMode mode) {
-    if(mode==DemodMode::CW) return {100,1000};
-    if(isFm(mode)) return {150000,250000};
-    if(isSsb(mode)) return {1500,4000};
-    if(mode==DemodMode::NBFM) return {8000,25000};
-    return {2000,12000};
-}
 int defaultWidth(DemodMode mode) {
     if(mode==DemodMode::CW) return 500;
-    if(isFm(mode)) return 200000;
-    if(isSsb(mode)) return 2400;
+    if(isFm(mode)) return defaultWfmBandwidthHz;
+    if(isSsb(mode)) return defaultSsbBandwidthHz;
     if(mode==DemodMode::NBFM) return 12500;
-    return 6000;
+    return defaultAmBandwidthHz;
 }
+}
+QString rigFilterRows() {
+    QString rows;
+    for(const auto& [mask,mode]:std::initializer_list<std::pair<const char*,DemodMode>>{
+            {"0x1",DemodMode::AM},{"0x2",DemodMode::CW},{"0xc",DemodMode::USB},
+            {"0x20",DemodMode::NBFM},{"0x40",DemodMode::BroadcastFmMono}}) {
+        const auto [low,high]=demodBandwidthRange(mode);
+        for(const auto width:{defaultWidth(mode),low,high})
+            rows+=QLatin1String(mask)+QStringLiteral(" ")+QString::number(width)+QLatin1Char('\n');
+    }
+    return rows;
 }
 std::optional<RigResponse> MainWindow::rigRequest(const RigRequest& req) {
     const auto& cmd=req.command;
@@ -71,13 +76,9 @@ std::optional<RigResponse> MainWindow::rigRequest(const RigRequest& req) {
         QString raw="0\n2\n0\n";
         if(deviceSnapshot_) for(const auto& range:deviceSnapshot_->tuning.centerRanges)
             raw+=number(range.minimum)+" "+number(range.maximum)+" 0x6f -1 -1 0x1 0x1\n";
-        raw+="0 0 0 0 0 0 0\n0 0 0 0 0 0 0\n0x6f 1\n0 0\n"
-             "0x1 6000\n0x1 2000\n0x1 12000\n"
-             "0x2 500\n0x2 100\n0x2 1000\n"
-             "0xc 2400\n0xc 1500\n0xc 4000\n"
-             "0x20 12500\n0x20 8000\n0x20 25000\n"
-             "0x40 200000\n0x40 150000\n0x40 250000\n0 0\n"
-             "0\n0\n0\n0\n0\n0\n";
+        raw+="0 0 0 0 0 0 0\n0 0 0 0 0 0 0\n0x6f 1\n0 0\n";
+        raw+=rigFilterRows();
+        raw+="0 0\n0\n0\n0\n0\n0\n0\n";
         const unsigned mask=0x28u|(hasRf?0x10u:0u)|(agc?0x20000u:0u);
         const QString hex=QStringLiteral("0x")+QString::number(mask,16);
         raw+="0\n0\n"+hex+"\n"+hex+"\n0\n0\n";
@@ -130,7 +131,7 @@ std::optional<RigResponse> MainWindow::rigRequest(const RigRequest& req) {
         const auto mode=modeFor(args[0],configuredMode_);
         bool ok=false; int bandwidth=args[1].toInt(&ok);
         if(!mode || !ok) return error(-1);
-        const auto [lo,hi]=bandwidthRange(*mode);
+        const auto [lo,hi]=demodBandwidthRange(*mode);
         const int currentWidth=amBandwidth_->currentData().toInt();
         if(bandwidth==0) bandwidth=defaultWidth(*mode);
         if(bandwidth==-1) {

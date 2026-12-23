@@ -111,6 +111,14 @@
     </context>
     <context>
         <name>Bookmarks</name>
+    <message><source>Middle</source><translation>Moyen</translation></message>
+    <message><source>Frequency: %1 Hz</source><translation>Fréquence : %1 Hz</translation></message>
+    <message><source>Mode: %1</source><translation>Mode : %1</translation></message>
+    <message><source>RF bandwidth: %1 Hz</source><translation>Bande passante RF : %1 Hz</translation></message>
+    <message><source>ECSS sideband: %1</source><translation>Bande latérale ECSS : %1</translation></message>
+    <message><source>WFM de-emphasis: %1 µs</source><translation>Désaccentuation WFM : %1 µs</translation></message>
+    <message><source>DSP AGC: %1</source><translation>CAG DSP : %1</translation></message>
+    <message><source>Squelch: %1%</source><translation>Squelch : %1%</translation></message>
         <message>
             <location filename="../src/bookmarks.cpp" line="+43"></location>
             <location line="+46"></location>
@@ -354,6 +362,7 @@ Squelch : %7%</translation>
     </context>
     <context>
         <name>qw::MainWindow</name>
+    <message><source>Middle</source><translation>Moyen</translation></message>
     <message><source>Reset all settings…</source><translation>Réinitialiser tous les réglages…</translation></message>
     <message><source>Reset all settings</source><translation>Réinitialiser tous les réglages</translation></message>
     <message><source>Reset application and device settings and restart Quadrawave? Active reception and recordings will stop. This cannot be undone; export a backup first if needed. Recorded files and exported backups will not be deleted.</source><translation>Réinitialiser les réglages de l’application et des appareils et redémarrer Quadrawave ? La réception et les enregistrements en cours seront arrêtés. Cette opération est irréversible ; exportez d’abord une sauvegarde si nécessaire. Les fichiers enregistrés et les sauvegardes exportées seront conservés.</translation></message>

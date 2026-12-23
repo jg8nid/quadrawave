@@ -1,4 +1,5 @@
 #include "cw_demod.hpp"
+#include "demod_bandwidth.hpp"
 #include "audio_resampler.hpp"
 #include "channel_power.hpp"
 #include <algorithm>
@@ -39,7 +40,7 @@ CwDemod::CwDemod():impl_(std::make_unique<Impl>()) {}
 CwDemod::~CwDemod()=default;
 void CwDemod::configure(double sampleRate,double offset,double bandwidth) {
     if(!std::isfinite(sampleRate)||sampleRate<16000||sampleRate>100e6||!std::isfinite(offset)||
-       !std::isfinite(bandwidth)||bandwidth<100||bandwidth>1000||std::abs(offset)+bandwidth/2>sampleRate/2)
+       !validDemodBandwidth(DemodMode::CW,bandwidth)||std::abs(offset)+bandwidth/2>sampleRate/2)
         throw std::invalid_argument("CW channel is outside the supported IQ bandwidth");
     auto& s=*impl_;s.inputRate=sampleRate;s.offset=offset;s.rate=sampleRate;s.width=0;s.stages.clear();
     while(s.rate/2>=12000) {s.stages.emplace_back(s.rate);s.rate/=2;}
@@ -49,7 +50,7 @@ void CwDemod::configure(double sampleRate,double offset,double bandwidth) {
 void CwDemod::setBandwidth(double bandwidth) {
     auto& s=*impl_;
     if(!s.resampler.configured())throw std::logic_error("CW demodulator is not configured");
-    if(!std::isfinite(bandwidth)||bandwidth<100||bandwidth>1000||std::abs(s.offset)+bandwidth/2>s.inputRate/2)throw std::invalid_argument("Invalid CW bandwidth");
+    if(!validDemodBandwidth(DemodMode::CW,bandwidth)||std::abs(s.offset)+bandwidth/2>s.inputRate/2)throw std::invalid_argument("Invalid CW bandwidth");
     if(s.width==bandwidth)return;
     std::vector<Biquad> next;for(int k=0;k<4;++k)next.emplace_back(s.rate,bandwidth/2,1/(2*std::cos((2*k+1)*pi/16)));
     s.filters=std::move(next);s.width=bandwidth;s.meter.configure(s.rate);

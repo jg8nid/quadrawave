@@ -23,9 +23,7 @@ public:
     void setBookmarks(QVector<Bookmark> bookmarks);
     void setBookmarksVisible(bool visible);
     bool bandViewActive() const noexcept {return bandView_.has_value();}
-    int zoomFactor() const noexcept { return zoom_; }
     std::optional<std::pair<double,double>> visibleBand() const;
-    bool hasFrame() const { return static_cast<bool>(frame_); }
     std::shared_ptr<const SpectrumFrame> frame() const { return frame_; }
     QRectF plotRect() const;
     std::pair<int,int> levelRange() const noexcept { return {levelLow_,levelHigh_}; }

@@ -11,7 +11,7 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     QApplication::setOrganizationName(QStringLiteral("Quadrawave"));
     QApplication::setApplicationName(QStringLiteral("Quadrawave"));
-    QApplication::setApplicationVersion(QStringLiteral("0.2.1"));
+    QApplication::setApplicationVersion(QStringLiteral(QUADRAWAVE_VERSION));
     QApplication::setDesktopFileName(QStringLiteral("quadrawave"));
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/quadrawave.png")));
     QSettings settings;

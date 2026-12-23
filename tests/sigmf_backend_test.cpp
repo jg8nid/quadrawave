@@ -46,6 +46,18 @@ void nonFiniteInteger(const QString& directory) {
     qw::IqBlock block{};block.count=1;block.samples[0]={std::numeric_limits<float>::quiet_NaN(),0};recorder.enqueue(block);recorder.finish();recorder.join();
     check(recorder.status().phase==qw::RecordingPhase::Failed,"Non-finite integer IQ must fail");
 }
+void recordingFailures(const QString& directory) {
+    // Historical tests covered an unavailable directory and stopping before
+    // the first sample; neither should leave completed SigMF files.
+    qw::SigmfRecorder missing((directory+"/missing").toStdString(),"test",48000,7100000);
+    missing.finish();missing.join();
+    check(missing.status().phase==qw::RecordingPhase::Failed,"Missing recording directory must fail");
+    qw::SigmfRecorder empty(directory.toStdString(),"test",48000,7100000);
+    empty.finish();empty.join();
+    check(empty.status().phase==qw::RecordingPhase::Failed,"Recording without samples must fail");
+    const auto base=QString::fromStdString(empty.status().basePath);
+    check(!QFile::exists(base+".sigmf-data") && !QFile::exists(base+".sigmf-meta") && !QFile::exists(base+".sigmf-data.part"),"Empty recording left files behind");
+}
 void rejectsInvalidLength(const QString& base,const char* datatype,int length) {
     QFile meta(base+".sigmf-meta");check(meta.open(QIODevice::WriteOnly),"Cannot write invalid fixture metadata");
     meta.write(QByteArray("{\"global\":{\"core:datatype\":\"")+datatype+"\",\"core:sample_rate\":48000},\"captures\":[{\"core:sample_start\":0,\"core:frequency\":7100000}]}");meta.close();
@@ -61,6 +73,7 @@ int main(int argc,char** argv) {
     recordAndReplay(dir.path(),qw::IqRecordingFormat::Ci16,"ci16_le",4,QByteArray::fromHex("0080ff7f004000e0ff7f008000000001"));
     recordAndReplay(dir.path(),qw::IqRecordingFormat::Ci8,"ci8",2,QByteArray::fromHex("807f40e07f800001"));
     nonFiniteInteger(dir.path());
+    recordingFailures(dir.path());
     rejectsInvalidLength(dir.filePath("invalid_ci8"),"ci8",1);
     rejectsInvalidLength(dir.filePath("invalid_ci16"),"ci16_le",2);
 }

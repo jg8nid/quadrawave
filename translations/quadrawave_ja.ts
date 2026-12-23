@@ -111,6 +111,14 @@
 </context>
 <context>
     <name>Bookmarks</name>
+    <message><source>Middle</source><translation>中速</translation></message>
+    <message><source>Frequency: %1 Hz</source><translation>周波数: %1 Hz</translation></message>
+    <message><source>Mode: %1</source><translation>モード: %1</translation></message>
+    <message><source>RF bandwidth: %1 Hz</source><translation>RF帯域幅: %1 Hz</translation></message>
+    <message><source>ECSS sideband: %1</source><translation>ECSS側波帯: %1</translation></message>
+    <message><source>WFM de-emphasis: %1 µs</source><translation>WFMデエンファシス: %1 µs</translation></message>
+    <message><source>DSP AGC: %1</source><translation>DSP AGC: %1</translation></message>
+    <message><source>Squelch: %1%</source><translation>スケルチ: %1%</translation></message>
     <message><source>CW sidetone</source><translation>CWサイドトーン</translation></message>
     <message><source>CW sidetone: %1 Hz</source><translation>CWサイドトーン: %1 Hz</translation></message>
     <message><source>SSB low cut: %1 Hz</source><translation>SSB低域カット: %1 Hz</translation></message>
@@ -285,6 +293,7 @@ DSP AGC: %6
 </context>
 <context>
     <name>qw::MainWindow</name>
+    <message><source>Middle</source><translation>中速</translation></message>
     <message><source>Reset all settings…</source><translation>すべての設定をリセット…</translation></message>
     <message><source>Reset all settings</source><translation>すべての設定をリセット</translation></message>
     <message><source>Reset application and device settings and restart Quadrawave? Active reception and recordings will stop. This cannot be undone; export a backup first if needed. Recorded files and exported backups will not be deleted.</source><translation>アプリとデバイスの設定をリセットし、Quadrawaveを再起動しますか？ 受信中・記録中の場合は停止します。この操作は元に戻せません。必要に応じて先にバックアップをエクスポートしてください。記録済みファイルとエクスポート済みバックアップは削除されません。</translation></message>
