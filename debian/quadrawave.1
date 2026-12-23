@@ -1,0 +1,30 @@
+.TH QUADRAWAVE 1 "December 2026" "Quadrawave 0.2.0" "User Commands"
+.SH NAME
+quadrawave \- software-defined radio receiver
+.SH SYNOPSIS
+.B quadrawave
+.SH DESCRIPTION
+.B quadrawave
+is a receive-only software-defined radio application using SoapySDR.
+It provides spectrum and waterfall displays, several analog and CW
+receivers, bookmarks, band plans, IQ and audio recording, and a local
+Hamlib-compatible control interface.
+.PP
+Open the device settings from the File menu to scan for and attach a
+receiver. A SoapySDR hardware module compatible with the receiver must
+be installed separately.
+.SH FILES
+.TP
+.I ~/.config/Quadrawave/device-settings.json
+Optional per-user device policy. The XDG_CONFIG_HOME environment
+variable changes the configuration directory.
+.TP
+.I /usr/share/quadrawave/device-settings.json
+System-provided default device policy.
+.TP
+.I /usr/share/doc/quadrawave/HowToUse.md.gz
+User guide with operating instructions.
+.SH SEE ALSO
+.BR SoapySDRUtil (1)
+.SH AUTHOR
+Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>.

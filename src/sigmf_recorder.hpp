@@ -7,7 +7,8 @@ namespace qw {
 // One producer (device thread), one disk writer, independent of the DSP queue.
 class SigmfRecorder {
 public:
-    SigmfRecorder(std::string directory, std::string hardware, double sampleRateHz, double centerHz);
+    SigmfRecorder(std::string directory, std::string hardware, double sampleRateHz, double centerHz,
+                  IqRecordingFormat format=IqRecordingFormat::Cf32);
     ~SigmfRecorder();
     SigmfRecorder(const SigmfRecorder&) = delete;
     SigmfRecorder& operator=(const SigmfRecorder&) = delete;

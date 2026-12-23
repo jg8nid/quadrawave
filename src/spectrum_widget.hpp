@@ -10,6 +10,7 @@ namespace qw {
 class SpectrumWidget final : public QWidget {
     Q_OBJECT
 public:
+    enum class CenterResult { Centered, NoSignal, OutsideSampledBand, EntireBandView };
     explicit SpectrumWidget(QWidget* parent=nullptr);
     void setFrame(std::shared_ptr<const SpectrumFrame> frame);
     void setReceiveFrequency(std::optional<double> hz);
@@ -34,6 +35,7 @@ public:
     void zoomAtX(double x,int delta);
     void panByPixels(double dx);
     void tuneAtX(double x);
+    CenterResult centerViewOnReceive();
 signals:
     void zoomChanged(int factor);
     void frequencySelected(double hz);

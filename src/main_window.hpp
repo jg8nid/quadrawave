@@ -64,8 +64,11 @@ private:
     void deleteBookmark(int index);
     void exportData(TransferKind kind);
     void importData(TransferKind kind);
+    void resetAll();
     void saveCurrentSettings();
     std::optional<QMap<QString,QVariant>> importedSettings_;
+    struct ResetOptions { bool bookmarks,bands; };
+    std::optional<ResetOptions> pendingReset_;
     QTreeWidget* bookmarkList_=nullptr;
     QPushButton* editBookmarkButton_=nullptr;
     QGroupBox* bookmarkPanel_=nullptr;
@@ -103,6 +106,7 @@ private:
     QSpinBox* iqOffsetFixed_=nullptr;
     QLabel* centerFrequency_ = nullptr;
     QLabel* offset_ = nullptr;
+    QLabel* iqLevel_ = nullptr;
     QLabel* tuningDetails_ = nullptr;
     std::optional<TuningState> tuningState_;
     std::optional<Snapshot> deviceSnapshot_;
@@ -138,6 +142,7 @@ private:
     bool demodRunning_ = false;
 
     QPushButton* chooseRecordingDir_ = nullptr;
+    QComboBox* recordingFormat_ = nullptr;
     QPushButton* startRecording_ = nullptr;
     QPushButton* stopRecording_ = nullptr;
     QLabel* recordingDirLabel_ = nullptr;

@@ -1,4 +1,5 @@
 #include "device_worker.hpp"
+#include "iq_level.hpp"
 #include "sigmf_recorder.hpp"
 #include "audio_recorder.hpp"
 #include "sigmf_backend.hpp"
@@ -46,7 +47,6 @@ class IqSession {
 public:
     IqQueue queue;
     std::atomic<std::uint64_t> consumed{0};
-    std::atomic<double> rms{0};
     std::atomic<float>& volume;
     std::atomic<double>& squelch;
     std::atomic<double>& cwPitch;
@@ -65,10 +65,6 @@ public:
         double rate=0, offset=0;
         std::uint64_t expected=0;
         while (const auto* block = queue.waitRead()) {
-            double power = 0;
-            for (std::size_t i = 0; i < block->count; ++i)
-                power += static_cast<double>(std::norm(block->samples[i]));
-            rms.store(std::sqrt(power / static_cast<double>(block->count)), std::memory_order_relaxed);
             consumed.fetch_add(block->count, std::memory_order_relaxed);
             spectrumWorker_.submit(*block); // Non-blocking display-only copy.
             try {
@@ -193,12 +189,19 @@ void DeviceWorker::run(std::stop_token stop) {
     auto started = Clock::now();
     auto lastReport = started;
     auto lastStatus = started;
+    auto lastLevel = started;
+    IqLevelMeter iqLevel;
     std::uint64_t lastReceived = 0;
     auto publish = [&](Clock::time_point now = Clock::now()) {
         lastStatus=now;
         if (session) {
             status.consumed = session->consumed.load(std::memory_order_relaxed);
-            status.rms = session->rms.load(std::memory_order_relaxed);
+            if(now-lastLevel>=std::chrono::milliseconds(250)) {
+                const auto level=iqLevel.take(now);
+                status.iqLevelAvailable=level.has_value();
+                if(level) {status.rms=level->rms;status.iqPeak=level->peak;}
+                lastLevel=now;
+            }
             status.demod = session->demodStatus();
             status.elapsedSeconds = std::chrono::duration<double>(now - started).count();
             if (status.elapsedSeconds > 0)
@@ -249,6 +252,8 @@ void DeviceWorker::run(std::stop_token stop) {
         status.active = true;
         gap = false;
         started = Clock::now();
+        lastLevel=started;
+        iqLevel=IqLevelMeter{};
         lastReport = started;
         lastReceived = 0;
         publish();
@@ -286,6 +291,7 @@ void DeviceWorker::run(std::stop_token stop) {
                     if (result.count == 0 || result.count > block.samples.size())
                         throw std::runtime_error("Invalid IQ block size");
                     block.count = result.count;
+                    iqLevel.add(std::span<const IqSample>(block.samples.data(),result.count));
                     block.firstSample = status.received;
                     block.centerHz = *cachedSnapshot->tuning.centerHz;
                     block.receiveHz = tuning.state().receiveHz.value_or(block.centerHz);
@@ -362,8 +368,10 @@ void DeviceWorker::run(std::stop_token stop) {
                 if (recorder && recorder->status().busy()) throw std::logic_error("Recording is already active or finalizing");
                 if (command->value.empty()) throw std::logic_error("Select a recording directory");
                 if(!session) throw std::logic_error("IQ stream is not active; close and reopen the receiver");
+                if(command->iqFormat!=IqRecordingFormat::Cf32 && command->iqFormat!=IqRecordingFormat::Ci16 && command->iqFormat!=IqRecordingFormat::Ci8)
+                    throw std::logic_error("Invalid IQ recording format");
                 recorder = std::make_unique<SigmfRecorder>(command->value, cachedSnapshot->deviceName,
-                    *cachedSnapshot->tuning.sampleRateHz, *cachedSnapshot->tuning.centerHz);
+                    *cachedSnapshot->tuning.sampleRateHz, *cachedSnapshot->tuning.centerHz,command->iqFormat);
                 publish();
                 break;
             case Operation::StopRecording:

@@ -1,0 +1,20 @@
+Quadrawave Debian source package
+===============================
+
+The source package uses the 3.0 (quilt) format. When creating the upstream
+source archive from the repository, exclude the debian/ directory; the
+Debian packaging is supplied separately in the Debian source package.
+
+The published v0.1.0 tag predates the upstream Linux translation-path
+change. Build this packaging against a later source snapshot or release
+that contains the change; do not replace an already-published 0.1.0
+source archive with different contents.
+
+On Linux, translation catalogs are installed below
+/usr/share/quadrawave/translations. Build trees keep catalogs next to
+the executable.
+
+The package uses the SoapySDR backend. The libsamplerate and PulseAudio
+libraries and pactl are loaded or executed at runtime and are therefore
+listed explicitly as dependencies rather than relying on shlibs detection.
+A SoapySDR module compatible with the receiver is also required.

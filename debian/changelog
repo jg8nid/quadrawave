@@ -1,0 +1,5 @@
+quadrawave (0.2.0-1) unstable; urgency=medium
+
+  * Initial Debian packaging for Quadrawave 0.2.0.
+
+ -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Thu, 24 Dec 2026 04:02:15 +0900

@@ -103,6 +103,26 @@ void SpectrumWidget::centerOnReceive() {
     viewCenter_=receiveHz_;
     clampView();
 }
+SpectrumWidget::CenterResult SpectrumWidget::centerViewOnReceive() {
+    const auto band=visibleBand();
+    if(!frame_ || !band || !receiveHz_ || !std::isfinite(*receiveHz_) ||
+       !std::isfinite(frame_->centerHz) || !std::isfinite(frame_->sampleRateHz) || frame_->sampleRateHz<=0)
+        return CenterResult::NoSignal;
+    constexpr double toleranceHz=0.01;
+    if(bandView_) {
+        return std::abs((band->first+band->second)/2-*receiveHz_)<=toleranceHz
+            ?CenterResult::Centered:CenterResult::EntireBandView;
+    }
+    const double viewHalf=frame_->sampleRateHz/(2*zoom_);
+    const double availableHalf=frame_->sampleRateHz/2-viewHalf;
+    if(std::abs(*receiveHz_-frame_->centerHz)>availableHalf+toleranceHz)
+        return CenterResult::OutsideSampledBand;
+    const auto previous=visibleBand();
+    centerOnReceive();
+    if(previous!=visibleBand()) emit viewChanged();
+    update();
+    return CenterResult::Centered;
+}
 void SpectrumWidget::setFrame(std::shared_ptr<const SpectrumFrame> frame) {
     if(frame_==frame) return;
     const auto previousBand=visibleBand();

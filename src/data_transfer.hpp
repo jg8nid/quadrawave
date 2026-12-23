@@ -17,6 +17,7 @@ bool readTransferDocument(const QJsonObject& document, TransferKind kind, Transf
 bool writeTransferFile(const QString& path, const QJsonObject& document);
 bool readTransferFile(const QString& path, TransferKind kind, TransferData& data);
 bool restoreSettings(const QMap<QString,QVariant>& values);
+bool resetSettings(bool removeBookmarks,bool removeBands);
 BookmarkStore mergeBookmarks(const BookmarkStore& existing, const BookmarkStore& incoming);
 BandPlans mergeBands(const BandPlans& existing, const BandPlans& incoming);
 }

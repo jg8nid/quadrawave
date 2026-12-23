@@ -96,6 +96,16 @@ bool readTransferDocument(const QJsonObject& root,TransferKind kind,TransferData
 bool writeTransferFile(const QString& path,const QJsonObject& document) {QSaveFile file(path);if(!file.open(QIODevice::WriteOnly))return false;const auto bytes=QJsonDocument(document).toJson(QJsonDocument::Indented);return file.write(bytes)==bytes.size()&&file.commit();}
 bool readTransferFile(const QString& path,TransferKind kind,TransferData& data) {QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.size()>8*1024*1024)return false;QJsonParseError error;const auto doc=QJsonDocument::fromJson(file.readAll(),&error);return error.error==QJsonParseError::NoError&&doc.isObject()&&readTransferDocument(doc.object(),kind,data);}
 bool restoreSettings(const QMap<QString,QVariant>& values) {QSettings s;for(const auto& key:s.allKeys())if(!dataKey(key))s.remove(key);for(auto i=values.begin();i!=values.end();++i)s.setValue(i.key(),i.value());s.sync();return s.status()==QSettings::NoError;}
+bool resetSettings(bool removeBookmarks,bool removeBands) {
+    QSettings settings;settings.setFallbacksEnabled(false);
+    for(const auto& key:settings.allKeys()) {
+        const bool bookmarkData=key==QStringLiteral("bookmarks/categories") || key==QStringLiteral("bookmarks/entries");
+        const bool bandData=key==QStringLiteral("bands/plans");
+        if((bookmarkData && !removeBookmarks) || (bandData && !removeBands)) continue;
+        settings.remove(key);
+    }
+    settings.sync();return settings.status()==QSettings::NoError;
+}
 BookmarkStore mergeBookmarks(const BookmarkStore& existing,const BookmarkStore& incoming) {auto result=existing;for(const auto& c:incoming.categories)if(!result.categories.contains(c))result.categories.append(c);for(const auto& b:incoming.entries)if(!result.entries.contains(b))result.entries.append(b);return result;}
 BandPlans mergeBands(const BandPlans& existing,const BandPlans& incoming) {auto result=existing;for(const auto& b:incoming) {bool found=false;for(const auto& e:result)if(e.id==b.id){found=true;break;}if(!found)result.append(b);}return result;}
 }

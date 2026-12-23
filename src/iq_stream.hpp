@@ -63,10 +63,12 @@ private:
     std::counting_semaphore<iqQueueSize + 1> available_{0};
 };
 
+enum class IqRecordingFormat { Cf32, Ci16, Ci8 };
 enum class RecordingPhase { Idle, Recording, Finalizing, Completed, Failed };
 struct RecordingStatus {
     RecordingPhase phase = RecordingPhase::Idle;
     std::uint64_t samples = 0;
+    std::uint8_t bytesPerSample = 0;
     std::string basePath, error;
     [[nodiscard]] bool busy() const noexcept {
         return phase == RecordingPhase::Recording || phase == RecordingPhase::Finalizing;
@@ -121,6 +123,8 @@ struct StreamStatus {
     double measuredRate = 0; // Most recent reporting interval.
     double averageRate = 0, elapsedSeconds = 0; // Entire acquisition, excluding stream teardown.
     double rms = 0;
+    double iqPeak = 0; // Peak absolute I or Q component, held for one second.
+    bool iqLevelAvailable = false;
     std::string error;
     RecordingStatus recording;
     RecordingStatus audioRecording;

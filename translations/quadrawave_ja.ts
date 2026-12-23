@@ -285,6 +285,27 @@ DSP AGC: %6
 </context>
 <context>
     <name>qw::MainWindow</name>
+    <message><source>Reset all settings…</source><translation>すべての設定をリセット…</translation></message>
+    <message><source>Reset all settings</source><translation>すべての設定をリセット</translation></message>
+    <message><source>Reset application and device settings and restart Quadrawave? Active reception and recordings will stop. This cannot be undone; export a backup first if needed. Recorded files and exported backups will not be deleted.</source><translation>アプリとデバイスの設定をリセットし、Quadrawaveを再起動しますか？ 受信中・記録中の場合は停止します。この操作は元に戻せません。必要に応じて先にバックアップをエクスポートしてください。記録済みファイルとエクスポート済みバックアップは削除されません。</translation></message>
+    <message><source>Also delete bookmarks</source><translation>ブックマークも削除する</translation></message>
+    <message><source>Also delete band plans</source><translation>バンドプランも削除する</translation></message>
+    <message><source>Reset and restart</source><translation>リセットして再起動</translation></message>
+    <message><source>Could not reset the settings. Some data may not have been reset.</source><translation>設定をリセットできませんでした。一部のデータが初期化されていない可能性があります。</translation></message>
+    <message><source>IQ RMS %1 · Peak %2 dBFS</source><translation>IQ RMS %1 · ピーク %2 dBFS</translation></message>
+    <message><source>IQ input over the sampled bandwidth. RMS uses complex magnitude; peak is the largest absolute I or Q component, held for one second. 0 dBFS corresponds to a normalized amplitude of 1. Device scaling may vary; this is not a calibrated ADC measurement.</source><translation>サンプリング帯域全体のIQ入力です。RMSは複素振幅、ピークはIまたはQの絶対値の最大値で、1秒間保持します。正規化振幅1が0 dBFSです。スケーリングはデバイスによって異なり、校正されたADC測定値ではありません。</translation></message>
+    <message><source>Receive frequency minus IQ center. Positive values place IQ center below receive frequency. A small fixed offset may leave the DC artifact inside the passband.</source><translation>受信周波数からIQ中心周波数を引いた値です。正の場合、IQ中心は受信周波数より低くなります。固定オフセットが小さいと、DC成分が通過帯域内に残る場合があります。</translation></message>
+    <message><source>Center on receive frequency</source><translation>受信周波数を中央へ</translation></message>
+    <message><source>Center the spectrum and waterfall on the receive frequency</source><translation>スペクトラムとウォーターフォールを受信周波数に合わせて中央表示</translation></message>
+    <message><source>The receive frequency or IQ spectrum is not available yet.</source><translation>受信周波数またはIQスペクトラムをまだ取得できていません。</translation></message>
+    <message><source>The entire-band view cannot be shifted. Select a zoom factor first.</source><translation>バンド全体表示は移動できません。先に拡大率を選択してください。</translation></message>
+    <message><source>The receive frequency cannot be centered at this zoom within the sampled IQ bandwidth. Increase the zoom or change the IQ frequency offset.</source><translation>この拡大率では、取得したIQ帯域内で受信周波数を中央にできません。拡大率を上げるか、IQ周波数オフセットを変更してください。</translation></message>
+    <message><source>Center spectrum</source><translation>スペクトラムを中央に</translation></message>
+    <message><source>IQ format</source><translation>IQ形式</translation></message>
+    <message><source>PLL offset %1 Hz</source><translation>PLLオフセット %1 Hz</translation></message>
+    <message><source>19 kHz pilot detected</source><translation>19 kHzパイロット検出</translation></message>
+    <message><source>19 kHz pilot not detected</source><translation>19 kHzパイロット未検出</translation></message>
+    <message><source>Mono fallback</source><translation>モノラルへ切替</translation></message>
     <message><source>Font size</source><translation>フォントサイズ</translation></message>
     <message><source>Standard</source><translation>標準</translation></message>
     <message><source>Small</source><translation>小</translation></message>
@@ -332,11 +353,6 @@ DSP AGC: %6
         <location line="+7"/>
         <source>IQ center</source>
         <translation>IQ中心周波数</translation>
-    </message>
-    <message>
-        <location line="+3"/>
-        <source>DSP offset</source>
-        <translation>DSPオフセット</translation>
     </message>
     <message>
         <location line="+152"/>
@@ -964,8 +980,8 @@ When adding, identical bookmarks and band plans with an existing ID are skipped.
     </message>
     <message>
         <location line="+2"/>
-        <source>NBFM · 48 kHz mono · %1 · %2 dBFS</source>
-        <translation>NBFM · 48 kHz モノラル · %1 · %2 dBFS</translation>
+        <source>NFM · 48 kHz mono · %1 · %2 dBFS</source>
+        <translation>NFM · 48 kHz モノラル · %1 · %2 dBFS</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -989,17 +1005,17 @@ When adding, identical bookmarks and band plans with an existing ID are skipped.
     </message>
     <message>
         <location line="+1"/>
-        <source>BC FM · 48 kHz mono</source>
+        <source>WFM · 48 kHz mono</source>
         <translation>WFM · 48 kHz モノラル</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>BC FM · 48 kHz stereo · 19 kHz pilot detected</source>
+        <source>WFM · 48 kHz stereo · 19 kHz pilot detected</source>
         <translation>WFM · 48 kHz ステレオ · 19 kHzパイロット検出</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>BC FM · 19 kHz pilot not detected · mono fallback</source>
+        <source>WFM · 19 kHz pilot not detected · mono fallback</source>
         <translation>WFM · 19 kHzパイロット未検出 · モノラルへ切替</translation>
     </message>
     <message>

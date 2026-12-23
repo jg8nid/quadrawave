@@ -23,7 +23,12 @@ bool validLanguage(const QString& language) {
 }
 
 QString translationsDirectory() {
-    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations"));
+    const QDir executable(QCoreApplication::applicationDirPath());
+#ifdef Q_OS_LINUX
+    const auto installed=executable.filePath(QStringLiteral("../share/quadrawave/translations"));
+    if(QDir(installed).exists()) return installed;
+#endif
+    return executable.filePath(QStringLiteral("translations"));
 }
 
 QString readUiLanguage(QSettings& settings) {

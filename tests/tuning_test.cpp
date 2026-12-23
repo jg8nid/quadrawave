@@ -47,6 +47,21 @@ void cases() {
     rejects([&] { (void)controller.plan(10e6); }, "unknown center/ranges permitted tune");
     controller.synchronize({100e6, std::nullopt, std::nullopt, {{50e6, 200e6, 1}}}, true);
     check(controller.plan(100.001e6).newCenterHz == 100.001e6, "unknown IQ width should not assume in-band reception");
+    controller.synchronize({100e6, 250e3, std::nullopt, {{50e6, 200e6, 1}}}, true);
+    qw::OffsetPolicy manual;manual.mode=qw::OffsetMode::Fixed;manual.fixedHz=8000;
+    manual.passbandLowHz=-4000;manual.passbandHighHz=4000;
+    const auto smallOffset=controller.plan(100e6,true,manual);
+    check(smallOffset.newCenterHz==99992000, "8 kHz manual offset should not be rejected by the automatic DC guard");
+    controller.synchronize({99992000, 250e3, std::nullopt, {{50e6, 200e6, 1}}});
+    controller.commit(smallOffset,manual);
+    check(controller.state().offsetHz==8000, "manual offset must use actual center readback");
+    manual.passbandLowHz=-100000;manual.passbandHighHz=100000;
+    (void)controller.plan(100e6,true,manual);
+    manual.fixedHz=20000;
+    rejects([&] { (void)controller.plan(100e6,true,manual); }, "manual offset outside usable IQ bandwidth accepted");
+    qw::OffsetPolicy automatic;automatic.mode=qw::OffsetMode::Auto;automatic.passbandLowHz=-4000;automatic.passbandHighHz=4000;
+    const auto autoPlan=controller.plan(100e6,false,automatic);
+    check(autoPlan.newCenterHz.has_value(), "automatic offset must still avoid the DC guard");
 }
 }
 int main() {

@@ -1,0 +1,34 @@
+Source: quadrawave
+Section: hamradio
+Priority: optional
+Maintainer: Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+Build-Depends:
+ debhelper-compat (= 13),
+ cmake,
+ libsamplerate0,
+ libsoapysdr-dev (>= 0.8),
+ qt6-base-dev (>= 6.4.2),
+ qt6-l10n-tools,
+ qt6-tools-dev,
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/jg8nid/quadrawave
+Vcs-Browser: https://github.com/jg8nid/quadrawave
+Vcs-Git: https://github.com/jg8nid/quadrawave.git
+
+Package: quadrawave
+Architecture: any
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+ libpulse0,
+ libsamplerate0,
+ pulseaudio-utils,
+Suggests: soapysdr-module-rtlsdr
+Description: software-defined radio receiver with spectrum and waterfall
+ Quadrawave is a receive-only SDR application using SoapySDR and Qt.
+ It supports AM, ECSS, CW, SSB, NFM and broadcast FM demodulation,
+ interactive spectrum and waterfall displays, bookmarks, band plans,
+ SigMF IQ recording and playback, and WAV or RF64 audio recording.
+ .
+ An appropriate SoapySDR hardware module is required for reception.

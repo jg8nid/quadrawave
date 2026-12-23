@@ -1,0 +1,6 @@
+#!/usr/bin/make -f
+
+export QT_QPA_PLATFORM = offscreen
+
+%:
+	dh $@ --buildsystem=cmake

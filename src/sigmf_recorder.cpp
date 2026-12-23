@@ -21,6 +21,11 @@ namespace qw {
 namespace {
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
 static_assert(sizeof(IqSample) == 8);
+int quantize(float value,int scale) {
+    if(!std::isfinite(value))throw std::runtime_error("Non-finite IQ sample cannot be recorded as integer");
+    const auto scaled=std::clamp(static_cast<double>(value)*scale,-static_cast<double>(scale),static_cast<double>(scale-1));
+    return static_cast<int>(std::lround(scaled));
+}
 std::runtime_error fileError(const char* action, const QFileDevice& file) {
     return std::runtime_error(std::string(action) + ": " + file.errorString().toStdString());
 }
@@ -31,6 +36,7 @@ struct SigmfRecorder::Impl {
     QString base;
     std::string hardware;
     double rate, center;
+    IqRecordingFormat format;
     std::atomic<bool> ending{false}, done{false};
     std::atomic<std::uint64_t> written{0};
     mutable std::mutex mutex;
@@ -40,11 +46,11 @@ struct SigmfRecorder::Impl {
     std::optional<long long> nextTime;
     std::jthread thread;
 
-    Impl(std::string directory, std::string hw, double sampleRate, double centerFreq)
+    Impl(std::string directory, std::string hw, double sampleRate, double centerFreq,IqRecordingFormat sampleFormat)
         : base(QDir(QString::fromStdString(directory)).absoluteFilePath(
               QStringLiteral("quadrawave_") + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd_HHmmss_zzz")) +
               QStringLiteral("Z_") + QUuid::createUuid().toString(QUuid::Id128))),
-          hardware(std::move(hw)), rate(sampleRate), center(centerFreq),
+          hardware(std::move(hw)), rate(sampleRate), center(centerFreq),format(sampleFormat),
           thread([this] { write(); }) {}
 
     void finish(std::string message) {
@@ -65,15 +71,33 @@ struct SigmfRecorder::Impl {
             // For native little-endian IEEE float the standard complex layout
             // already is interleaved I,Q. Convert explicitly on big-endian.
             std::array<quint32, iqBlockSize * 2> littleEndian{};
+            std::array<char,iqBlockSize*4> integerData{};
             while (const auto* block = queue.waitRead()) {
-                const auto bytes = static_cast<qint64>(block->count * sizeof(IqSample));
+                const auto bytesPerSample=format==IqRecordingFormat::Cf32?8u:format==IqRecordingFormat::Ci16?4u:2u;
+                const auto bytes = static_cast<qint64>(block->count * bytesPerSample);
                 const char* source = reinterpret_cast<const char*>(block->samples.data());
-                if constexpr (std::endian::native != std::endian::little) {
-                    for (std::size_t i = 0; i < block->count; ++i) {
-                        littleEndian[2 * i] = qToLittleEndian(std::bit_cast<quint32>(block->samples[i].real()));
-                        littleEndian[2 * i + 1] = qToLittleEndian(std::bit_cast<quint32>(block->samples[i].imag()));
+                if(format==IqRecordingFormat::Cf32) {
+                    if constexpr (std::endian::native != std::endian::little) {
+                        for (std::size_t i = 0; i < block->count; ++i) {
+                            littleEndian[2 * i] = qToLittleEndian(std::bit_cast<quint32>(block->samples[i].real()));
+                            littleEndian[2 * i + 1] = qToLittleEndian(std::bit_cast<quint32>(block->samples[i].imag()));
+                        }
+                        source = reinterpret_cast<const char*>(littleEndian.data());
                     }
-                    source = reinterpret_cast<const char*>(littleEndian.data());
+                } else {
+                    for(std::size_t i=0;i<block->count;++i) {
+                        const auto sample=block->samples[i];
+                        if(format==IqRecordingFormat::Ci16) {
+                            const auto real=static_cast<std::int16_t>(quantize(sample.real(),32768));
+                            const auto imag=static_cast<std::int16_t>(quantize(sample.imag(),32768));
+                            qToLittleEndian(std::bit_cast<quint16>(real),integerData.data()+4*i);
+                            qToLittleEndian(std::bit_cast<quint16>(imag),integerData.data()+4*i+2);
+                        } else {
+                            integerData[2*i]=std::bit_cast<char>(static_cast<std::int8_t>(quantize(sample.real(),128)));
+                            integerData[2*i+1]=std::bit_cast<char>(static_cast<std::int8_t>(quantize(sample.imag(),128)));
+                        }
+                    }
+                    source=integerData.data();
                 }
                 qint64 offset = 0;
                 while (offset < bytes) {
@@ -94,13 +118,15 @@ struct SigmfRecorder::Impl {
                 throw std::runtime_error(stopReason.empty() ? "No IQ samples recorded" : stopReason);
             }
             QJsonObject global{
-                {QStringLiteral("core:datatype"), QStringLiteral("cf32_le")},
+                {QStringLiteral("core:datatype"), format==IqRecordingFormat::Cf32?QStringLiteral("cf32_le"):format==IqRecordingFormat::Ci16?QStringLiteral("ci16_le"):QStringLiteral("ci8")},
                 {QStringLiteral("core:version"), QStringLiteral("1.2.5")},
                 {QStringLiteral("core:sample_rate"), rate},
                 {QStringLiteral("core:num_channels"), 1},
                 {QStringLiteral("core:hw"), QString::fromStdString(hardware)},
                 {QStringLiteral("core:recorder"), QStringLiteral("Quadrawave")},
                 {QStringLiteral("core:description"), QStringLiteral("First sample UTC estimated from host read arrival; not hardware UTC.") +
+                    (format==IqRecordingFormat::Ci16?QStringLiteral(" IQ components scaled by 32768, rounded and clipped to signed 16-bit."):
+                     format==IqRecordingFormat::Ci8?QStringLiteral(" IQ components scaled by 128, rounded and clipped to signed 8-bit."):QString{}) +
                     (stopReason.empty() ? QString{} : QStringLiteral(" Recording ended early: ") + QString::fromStdString(stopReason))}
             };
             QJsonObject capture{
@@ -133,8 +159,12 @@ struct SigmfRecorder::Impl {
     }
 };
 
-SigmfRecorder::SigmfRecorder(std::string directory, std::string hardware, double rate, double center)
-    : impl_(std::make_unique<Impl>(std::move(directory), std::move(hardware), rate, center)) {}
+SigmfRecorder::SigmfRecorder(std::string directory, std::string hardware, double rate, double center,IqRecordingFormat format)
+    : impl_(nullptr) {
+    if(format!=IqRecordingFormat::Cf32 && format!=IqRecordingFormat::Ci16 && format!=IqRecordingFormat::Ci8)
+        throw std::invalid_argument("Invalid IQ recording format");
+    impl_=std::make_unique<Impl>(std::move(directory), std::move(hardware), rate, center,format);
+}
 SigmfRecorder::~SigmfRecorder() { finish(); join(); }
 bool SigmfRecorder::accepting() const { return !impl_->ending.load() && !impl_->done.load(std::memory_order_acquire); }
 void SigmfRecorder::finish(std::string reason) { impl_->finish(std::move(reason)); }
@@ -161,6 +191,7 @@ void SigmfRecorder::enqueue(const IqBlock& block) {
 RecordingStatus SigmfRecorder::status() const {
     RecordingStatus out;
     out.samples = impl_->written.load(std::memory_order_relaxed);
+    out.bytesPerSample=impl_->format==IqRecordingFormat::Cf32?8:impl_->format==IqRecordingFormat::Ci16?4:2;
     out.basePath = impl_->base.toStdString();
     const bool done = impl_->done.load(std::memory_order_acquire);
     { std::lock_guard lock(impl_->mutex); out.error = done ? impl_->error : impl_->reason; }

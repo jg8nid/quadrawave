@@ -20,6 +20,8 @@ class SigmfBackend final : public Backend {
     QString base_;
     QFile data_;
     double rate_=0,center_=0;
+    IqRecordingFormat format_=IqRecordingFormat::Cf32;
+    std::size_t bytesPerSample_=8;
     std::uint64_t total_=0,read_=0;
     Clock::time_point next_{};
     bool streaming_=false;
@@ -41,12 +43,15 @@ public:
         if(error.error!=QJsonParseError::NoError||!doc.isObject()) throw std::runtime_error("Invalid SigMF JSON metadata");
         const auto root=doc.object(),global=root.value("global").toObject();
         const auto captures=root.value("captures").toArray();
-        // Initial support: one continuous, interleaved CF32 LE channel with a
-        // fixed IQ center. Reject layouts that cannot be decoded faithfully.
-        if(global.value("core:datatype").toString()!=QStringLiteral("cf32_le")||
-           global.value("core:num_channels").toDouble(1)!=1||captures.size()!=1||
+        const auto datatype=global.value("core:datatype").toString();
+        if(datatype==QStringLiteral("cf32_le")) {format_=IqRecordingFormat::Cf32;bytesPerSample_=8;}
+        else if(datatype==QStringLiteral("ci16_le")) {format_=IqRecordingFormat::Ci16;bytesPerSample_=4;}
+        else if(datatype==QStringLiteral("ci8")) {format_=IqRecordingFormat::Ci8;bytesPerSample_=2;}
+        else throw std::runtime_error("Unsupported SigMF datatype (requires cf32_le, ci16_le or ci8)");
+        // One continuous interleaved channel with a fixed IQ center.
+        if(global.value("core:num_channels").toDouble(1)!=1||captures.size()!=1||
            global.value("core:offset").toDouble(0)!=0||global.value("core:trailing_bytes").toDouble(0)!=0||
-           global.contains("core:dataset")) throw std::runtime_error("Unsupported SigMF layout (requires one cf32_le channel and one capture)");
+           global.contains("core:dataset")) throw std::runtime_error("Unsupported SigMF layout (requires one channel and one capture)");
         const auto capture=captures[0].toObject();
         if(capture.value("core:sample_start").toDouble(-1)!=0||capture.value("core:header_bytes").toDouble(0)!=0)
             throw std::runtime_error("Unsupported SigMF capture offset or header");
@@ -55,8 +60,8 @@ public:
             throw std::runtime_error("Invalid SigMF sample rate or center frequency");
         data_.setFileName(base_+QStringLiteral(".sigmf-data"));
         if(!data_.open(QIODevice::ReadOnly)) throw std::runtime_error("Cannot open SigMF data: "+data_.errorString().toStdString());
-        if(data_.size()<=0||data_.size()%8!=0) { data_.close(); throw std::runtime_error("Invalid SigMF data length"); }
-        total_=static_cast<std::uint64_t>(data_.size()/8);
+        if(data_.size()<=0||data_.size()%static_cast<qint64>(bytesPerSample_)!=0) { data_.close(); throw std::runtime_error("Invalid SigMF data length"); }
+        total_=static_cast<std::uint64_t>(data_.size()/static_cast<qint64>(bytesPerSample_));
     }
     void close() override { streaming_=false; data_.close(); }
     void selectChannel(std::size_t channel) override { if(channel!=0) throw std::out_of_range("SigMF has one RX channel"); }
@@ -79,7 +84,7 @@ public:
         const auto chunk=std::max<std::size_t>(1,static_cast<std::size_t>(rate_*.01));
         const auto count=std::min({static_cast<std::uint64_t>(samples.size()),static_cast<std::uint64_t>(iqBlockSize),static_cast<std::uint64_t>(chunk),total_-read_});
         if(count==0) return {ReadKind::Empty,0,{},false,false};
-        const auto size=static_cast<qint64>(count*8);
+        const auto size=static_cast<qint64>(count*bytesPerSample_);
         qint64 got=0;
         while(got<size) {
             const auto n=data_.read(bytes_.data()+got,size-got);
@@ -87,7 +92,14 @@ public:
             got+=n;
         }
         static_assert(sizeof(float)==4&&std::numeric_limits<float>::is_iec559);
-        for(std::size_t i=0;i<count;++i) samples[i]={std::bit_cast<float>(qFromLittleEndian<quint32>(bytes_.data()+8*i)),std::bit_cast<float>(qFromLittleEndian<quint32>(bytes_.data()+8*i+4))};
+        for(std::size_t i=0;i<count;++i) {
+            if(format_==IqRecordingFormat::Cf32)
+                samples[i]={std::bit_cast<float>(qFromLittleEndian<quint32>(bytes_.data()+8*i)),std::bit_cast<float>(qFromLittleEndian<quint32>(bytes_.data()+8*i+4))};
+            else if(format_==IqRecordingFormat::Ci16)
+                samples[i]={std::bit_cast<std::int16_t>(qFromLittleEndian<quint16>(bytes_.data()+4*i))/32768.0f,
+                            std::bit_cast<std::int16_t>(qFromLittleEndian<quint16>(bytes_.data()+4*i+2))/32768.0f};
+            else samples[i]={std::bit_cast<std::int8_t>(bytes_[2*i])/128.0f,std::bit_cast<std::int8_t>(bytes_[2*i+1])/128.0f};
+        }
         // Pace against the nominal sample clock. After a long DSP/scheduler
         // stall, resume rather than bursting the whole backlog at once.
         const auto now=Clock::now();

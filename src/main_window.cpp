@@ -1,6 +1,7 @@
 #include <QSignalBlocker>
 #include "main_window.hpp"
 #include "frequency_edit.hpp"
+#include "button_text_layout.hpp"
 #include "spectrum_widget.hpp"
 #include "waterfall_widget.hpp"
 #include "s_meter_widget.hpp"
@@ -18,6 +19,8 @@
 #include <QDir>
 #include <QDoubleValidator>
 #include <QDockWidget>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QIcon>
 #include <QGuiApplication>
 #include <QScreen>
@@ -36,6 +39,8 @@
 #include <QSettings>
 #include <QMetaObject>
 #include <QPushButton>
+#include <QStylePainter>
+#include <QStyleOptionButton>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSlider>
@@ -60,6 +65,27 @@
 
 namespace qw {
 namespace {
+void centerRowContents(QHBoxLayout* row) {
+    for(int i=0;i<row->count();++i) {
+        auto* item=row->itemAt(i);
+        if(item->spacerItem())continue;
+        item->setAlignment((item->alignment() & ~Qt::Alignment(Qt::AlignVertical_Mask)) | Qt::AlignVCenter);
+    }
+    row->invalidate();
+}
+void centerFormFields(QFormLayout* form) {
+    form->setLabelAlignment((form->labelAlignment() & ~Qt::Alignment(Qt::AlignVertical_Mask)) | Qt::AlignVCenter);
+    for(int row=0;row<form->rowCount();++row) {
+        auto* label=form->itemAt(row,QFormLayout::LabelRole);
+        auto* field=form->itemAt(row,QFormLayout::FieldRole);
+        if(!label || !field)continue;
+        if(auto* text=qobject_cast<QLabel*>(label->widget())) {
+            text->setAlignment((text->alignment() & ~Qt::Alignment(Qt::AlignVertical_Mask)) | Qt::AlignVCenter);
+            auto policy=text->sizePolicy();policy.setVerticalPolicy(QSizePolicy::Expanding);text->setSizePolicy(policy);
+        }
+    }
+    form->invalidate();
+}
 // The popup's list retains its own arrow-key navigation; only a closed
 // spectrum combo redirects arrows to the frequency step controls.
 class SpectrumComboBox final : public QComboBox {
@@ -72,6 +98,63 @@ protected:
             stepRequested(event->key()==Qt::Key_Up?1:-1);event->accept();return;
         }
         QComboBox::keyPressEvent(event);
+    }
+};
+// Preserve the native button frame, focus and accessibility while allowing
+// translated labels to use multiple lines within a narrow control pane.
+class WrappingButton final : public QPushButton {
+public:
+    WrappingButton(const QString& text,QWidget* parent):QPushButton(text,parent) {
+        auto policy=sizePolicy();policy.setHorizontalPolicy(QSizePolicy::Preferred);policy.setHeightForWidth(true);setSizePolicy(policy);
+    }
+    void setWrappingText(const QString& text) {
+        if(text==QPushButton::text())return;
+        QPushButton::setText(text);updateMinimumHeight();updateGeometry();
+    }
+    QSize minimumSizeHint() const override {
+        auto hint=QPushButton::sizeHint();hint.setWidth(std::min(hint.width(),70));return hint;
+    }
+    QSize sizeHint() const override {
+        auto hint=QPushButton::sizeHint();hint.setWidth(std::min(hint.width(),200));
+        hint.setHeight(heightForWidth(hint.width()));return hint;
+    }
+    int heightForWidth(int width) const override {
+        QStyleOptionButton option;initStyleOption(&option);option.rect=QRect(0,0,std::max(1,width),100);
+        const auto content=style()->subElementRect(QStyle::SE_PushButtonContents,&option,this);
+        const int padding=std::max(0,width-content.width());
+        QTextLayout layout(text(),font());
+        const auto textHeight=layoutButtonText(layout,std::max(1,width-padding));
+        const int verticalPadding=std::max(0,QPushButton::sizeHint().height()-fontMetrics().height());
+        return std::max(QPushButton::sizeHint().height(),static_cast<int>(std::ceil(textHeight))+verticalPadding);
+    }
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QPushButton::resizeEvent(event);
+        updateMinimumHeight();
+    }
+    void changeEvent(QEvent* event) override {
+        QPushButton::changeEvent(event);
+        if(event->type()==QEvent::FontChange || event->type()==QEvent::StyleChange) updateMinimumHeight();
+    }
+    void paintEvent(QPaintEvent*) override {
+        QStylePainter painter(this);QStyleOptionButton option;initStyleOption(&option);
+        const auto label=option.text;option.text.clear();
+        painter.drawControl(QStyle::CE_PushButton,option);
+        auto content=style()->subElementRect(QStyle::SE_PushButtonContents,&option,this);
+        if(option.state & (QStyle::State_Sunken|QStyle::State_On))
+            content.translate(style()->pixelMetric(QStyle::PM_ButtonShiftHorizontal,&option,this),style()->pixelMetric(QStyle::PM_ButtonShiftVertical,&option,this));
+        QTextLayout layout(label,font());
+        const auto textHeight=layoutButtonText(layout,content.width());
+        const auto group=option.state.testFlag(QStyle::State_Enabled)?QPalette::Active:QPalette::Disabled;
+        painter.setPen(option.palette.color(group,QPalette::ButtonText));
+        painter.setClipRect(content);
+        layout.draw(&painter,QPointF(content.left(),content.top()+std::max<qreal>(0,(content.height()-textHeight)/2)));
+    }
+private:
+    void updateMinimumHeight() {
+        if(width()<=0)return;
+        const int height=heightForWidth(width());
+        if(minimumHeight()!=height)setMinimumHeight(height);
     }
 };
 // Keep the tuning row compact on wide screens without imposing its wide
@@ -108,8 +191,8 @@ private:
     void arrange(bool wide) {
         grid_->removeWidget(controls_); grid_->removeWidget(status_); grid_->removeWidget(meter_);
         wide_=wide;
-        grid_->addWidget(controls_,0,0,1,wide?1:3);
-        grid_->addWidget(status_,wide?0:1,wide?1:0);
+        grid_->addWidget(controls_,0,0,1,wide?1:3,wide?Qt::AlignRight:Qt::AlignLeft);
+        grid_->addWidget(status_,wide?0:1,wide?1:0,Qt::AlignLeft);
         grid_->addWidget(meter_,wide?0:1,wide?2:1,1,wide?1:2);
         grid_->setColumnStretch(0,0);
         grid_->setColumnStretch(1,0);
@@ -247,8 +330,12 @@ MainWindow::MainWindow() {
         connect(out,&QAction::triggered,this,[this,kind]{exportData(kind);});connect(in,&QAction::triggered,this,[this,kind]{importData(kind);});
     }
     file->addSeparator();
+    auto* reset=file->addAction(tr("Reset all settings…"));reset->setObjectName(QStringLiteral("resetAllAction"));
+    connect(reset,&QAction::triggered,this,&MainWindow::resetAll);
+    file->addSeparator();
     auto* quit = file->addAction(tr("&Quit"));
     connect(quit, &QAction::triggered, this, &QWidget::close);
+    auto* viewMenu=menuBar()->addMenu(tr("&View"));
     auto* bookmarksMenu=menuBar()->addMenu(tr("&Bookmarks"));
     addBookmarkAction_=bookmarksMenu->addAction(tr("Bookmark current reception…"));
     addBookmarkAction_->setObjectName(QStringLiteral("addBookmarkAction"));
@@ -261,6 +348,7 @@ MainWindow::MainWindow() {
     auto* tuningGroup = new QGroupBox(tr("Tuning"), central);
     auto* tuningLayout = new QVBoxLayout(tuningGroup);
     auto* tuningControls = new QWidget(tuningGroup);
+    tuningControls->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Preferred);
     auto* tuningRow = new QHBoxLayout(tuningControls);
     tuningRow->setContentsMargins(0,0,0,0);
     tuningRow->addWidget(new QLabel(tr("Receive frequency (Hz)"), tuningGroup));
@@ -289,19 +377,31 @@ MainWindow::MainWindow() {
     connect(bandStepDown_,&QPushButton::clicked,this,[this]{if(receiveFrequency_->stepRequested)receiveFrequency_->stepRequested(-1);});
     connect(bandStepUp_,&QPushButton::clicked,this,[this]{if(receiveFrequency_->stepRequested)receiveFrequency_->stepRequested(1);});
     tune_ = new QPushButton(tr("Tune"), tuningGroup); tune_->setObjectName(QStringLiteral("tuneButton"));
-    centerOnReceive_ = new QPushButton(tr("Apply IQ frequency offset"), tuningGroup); centerOnReceive_->setObjectName(QStringLiteral("centerOnReceiveButton"));
-    tuningRow->addWidget(tune_); tuningRow->addWidget(centerOnReceive_);
-    tuningRow->addStretch();
+    centerOnReceive_ = new WrappingButton(tr("Apply IQ frequency offset"), tuningGroup); centerOnReceive_->setObjectName(QStringLiteral("centerOnReceiveButton"));
+    auto* tuneButtons=new QVBoxLayout;
+    tuneButtons->setContentsMargins(0,0,0,0);
+    tuneButtons->addWidget(tune_);tuneButtons->addWidget(centerOnReceive_);
+    tuningRow->addLayout(tuneButtons);
+    tuningRow->setObjectName(QStringLiteral("tuningRow"));centerRowContents(tuningRow);
     auto* statusPanel = new QWidget(tuningGroup);
     statusPanel->setObjectName(QStringLiteral("tuningFrequencyStatus"));
-    auto* freqStatus = new QGridLayout(statusPanel);
+    statusPanel->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Preferred);
+    auto* statusLayout = new QVBoxLayout(statusPanel);
+    statusLayout->setContentsMargins(0,0,0,0);
+    auto* freqStatus = new QGridLayout;
     freqStatus->setContentsMargins(0,0,0,0);
+    freqStatus->setVerticalSpacing(4);
     freqStatus->addWidget(new QLabel(tr("IQ center"), statusPanel),0,0);
     centerFrequency_ = new QLabel(tuningGroup); centerFrequency_->setObjectName(QStringLiteral("centerFrequency"));
     freqStatus->addWidget(centerFrequency_,0,1);
-    freqStatus->addWidget(new QLabel(tr("DSP offset"), statusPanel),1,0);
+    auto* offsetCaption=new QLabel(tr("IQ frequency offset"),statusPanel);
+    offsetCaption->setObjectName(QStringLiteral("frequencyOffsetLabel"));
+    offsetCaption->setToolTip(tr("Receive frequency minus IQ center. Positive values place IQ center below receive frequency."));
+    freqStatus->addWidget(offsetCaption,1,0);
     offset_ = new QLabel(tuningGroup); offset_->setObjectName(QStringLiteral("dspOffset"));
+    offset_->setToolTip(offsetCaption->toolTip());
     freqStatus->addWidget(offset_,1,1);
+    statusLayout->addStretch();statusLayout->addLayout(freqStatus);statusLayout->addStretch();
     sMeter_=new SMeterWidget(tuningGroup);
     sMeter_->setObjectName(QStringLiteral("sMeter"));
     // Keep the meter's title and value at the original size when UI text changes.
@@ -318,9 +418,13 @@ MainWindow::MainWindow() {
     iqOffsetMode_->addItem(tr("Off"),static_cast<int>(OffsetMode::Off));iqOffsetMode_->addItem(tr("Auto"),static_cast<int>(OffsetMode::Auto));iqOffsetMode_->addItem(tr("Fixed"),static_cast<int>(OffsetMode::Fixed));
     const int savedOffsetMode=iqOffsetMode_->findData(QSettings().value(QStringLiteral("tuning/offsetMode"),0).toInt());iqOffsetMode_->setCurrentIndex(savedOffsetMode>=0?savedOffsetMode:0);
     iqOffsetFixed_=new QSpinBox(tuningGroup);iqOffsetFixed_->setObjectName(QStringLiteral("iqOffsetFixed"));iqOffsetFixed_->setRange(-10000000,10000000);iqOffsetFixed_->setSingleStep(1000);iqOffsetFixed_->setSuffix(tr(" Hz"));iqOffsetFixed_->setValue(QSettings().value(QStringLiteral("tuning/fixedOffsetHz"),100000).toInt());
-    iqOffsetFixed_->setToolTip(tr("Receive frequency minus IQ center. Positive values place IQ center below receive frequency."));
+    iqOffsetFixed_->setToolTip(tr("Receive frequency minus IQ center. Positive values place IQ center below receive frequency. A small fixed offset may leave the DC artifact inside the passband."));
     iqOffsetFixed_->setEnabled(iqOffsetMode_->currentData().toInt()==static_cast<int>(OffsetMode::Fixed));
-    offsetRow->addWidget(iqOffsetMode_);offsetRow->addWidget(iqOffsetFixed_);offsetRow->addStretch();tuningLayout->addLayout(offsetRow);
+    offsetRow->addWidget(iqOffsetMode_);offsetRow->addWidget(iqOffsetFixed_);offsetRow->addStretch();
+    iqLevel_=new QLabel(tuningGroup);iqLevel_->setObjectName(QStringLiteral("iqInputLevel"));
+    iqLevel_->setToolTip(tr("IQ input over the sampled bandwidth. RMS uses complex magnitude; peak is the largest absolute I or Q component, held for one second. 0 dBFS corresponds to a normalized amplitude of 1. Device scaling may vary; this is not a calibrated ADC measurement."));
+    offsetRow->addWidget(iqLevel_);tuningLayout->addLayout(offsetRow);
+    offsetRow->setObjectName(QStringLiteral("offsetRow"));centerRowContents(offsetRow);
     connect(iqOffsetMode_,&QComboBox::currentIndexChanged,this,[this]{QSettings().setValue(QStringLiteral("tuning/offsetMode"),iqOffsetMode_->currentData());iqOffsetFixed_->setEnabled(iqOffsetMode_->currentData().toInt()==static_cast<int>(OffsetMode::Fixed) && !busy_);refreshControls();});
     connect(iqOffsetFixed_,&QSpinBox::valueChanged,this,[this](int value){QSettings().setValue(QStringLiteral("tuning/fixedOffsetHz"),value);});
     tuningDetails_ = new QLabel(tuningGroup); tuningDetails_->setObjectName(QStringLiteral("tuningDetails")); tuningDetails_->setWordWrap(true);
@@ -362,16 +466,34 @@ MainWindow::MainWindow() {
     fftControls->addWidget(new QLabel(tr("FFT points"),spectrumPanel)); fftControls->addWidget(fftSize);
     fftControls->addWidget(new QLabel(tr("Window"),spectrumPanel)); fftControls->addWidget(fftWindow);
     fftControls->addWidget(new QLabel(tr("Zoom"),spectrumPanel)); fftControls->addWidget(fftZoom);
+    auto* centerSpectrum=new WrappingButton(tr("Center on receive frequency"),spectrumPanel);
+    centerSpectrum->setObjectName(QStringLiteral("centerSpectrumButton"));
+    centerSpectrum->setMaximumWidth(140);
+    centerSpectrum->setToolTip(tr("Center the spectrum and waterfall on the receive frequency"));
+    fftControls->addWidget(centerSpectrum);
     bandCombo_=new QComboBox(spectrumPanel);bandCombo_->setObjectName(QStringLiteral("bandSelect"));
     bandCombo_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);bandCombo_->setMinimumContentsLength(6);
     bandCombo_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
     editBands_=new QPushButton(tr("Edit bands…"),spectrumPanel);editBands_->setObjectName(QStringLiteral("editBands"));
     fftControls->addWidget(new QLabel(tr("Band"),spectrumPanel));fftControls->addWidget(bandCombo_,1);fftControls->addWidget(editBands_);
+    fftControls->setObjectName(QStringLiteral("fftControls"));centerRowContents(fftControls);
     spectrumLayout->addLayout(fftControls);
     auto* displaySplit=new QSplitter(Qt::Vertical,spectrumPanel);
     displaySplit->setObjectName(QStringLiteral("spectrumWaterfallSplit"));
     spectrumWidget_ = new SpectrumWidget(displaySplit);
     spectrumWidget_->setObjectName(QStringLiteral("spectrumWidget"));
+    connect(centerSpectrum,&QPushButton::clicked,this,[this] {
+        const auto result=spectrumWidget_->centerViewOnReceive();
+        if(result==SpectrumWidget::CenterResult::Centered) return;
+        QString message;
+        if(result==SpectrumWidget::CenterResult::NoSignal)
+            message=tr("The receive frequency or IQ spectrum is not available yet.");
+        else if(result==SpectrumWidget::CenterResult::EntireBandView)
+            message=tr("The entire-band view cannot be shifted. Select a zoom factor first.");
+        else
+            message=tr("The receive frequency cannot be centered at this zoom within the sampled IQ bandwidth. Increase the zoom or change the IQ frequency offset.");
+        QMessageBox::information(this,tr("Center spectrum"),message);
+    });
     bands_=loadBandPlans();rebuildBandCombo();
     connect(editBands_,&QPushButton::clicked,this,[this]{
         if(busy_) return;
@@ -407,6 +529,7 @@ MainWindow::MainWindow() {
     waterfallControls->addWidget(new QLabel(tr("Max dB"),waterfallPanel)); waterfallControls->addWidget(high);
     waterfallControls->addWidget(new QLabel(tr("Rows/s"),waterfallPanel)); waterfallControls->addWidget(speed);
     waterfallControls->addStretch();
+    waterfallControls->setObjectName(QStringLiteral("waterfallControls"));centerRowContents(waterfallControls);
     waterfallLayout->addLayout(waterfallControls);
     auto* waterfall=new WaterfallWidget(spectrumWidget_,waterfallPanel);
     waterfall->setObjectName(QStringLiteral("waterfallWidget"));
@@ -504,7 +627,6 @@ MainWindow::MainWindow() {
     diagnostics->setWidget(diagnosticPanel);
     addDockWidget(Qt::BottomDockWidgetArea,diagnostics);
     diagnostics->hide();
-    auto* viewMenu=menuBar()->addMenu(tr("&View"));
     auto* waterfallAction=viewMenu->addAction(tr("Show waterfall"));
     waterfallAction->setObjectName(QStringLiteral("showWaterfall")); waterfallAction->setCheckable(true);
     const bool waterfallVisible=fftSettings.value(QStringLiteral("waterfall/visible"),true).toBool();
@@ -552,6 +674,7 @@ MainWindow::MainWindow() {
     connect(clearS9_,&QAction::triggered,this,[this] {sMeter_->setReference({}); refreshControls();});
     auto* amGroup = new QGroupBox(tr("Demodulation"), controls);
     auto* amLayout = new QFormLayout(amGroup);
+    amLayout->setObjectName(QStringLiteral("demodForm"));
     amLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
     modeButtons_=new QButtonGroup(amGroup);
     auto* modeRows=new QGridLayout;
@@ -644,13 +767,14 @@ MainWindow::MainWindow() {
     });
     auto* audioGroup=new QGroupBox(tr("AF output"),controls);
     auto* audioLayout=new QFormLayout(audioGroup);
+    audioLayout->setObjectName(QStringLiteral("audioForm"));
     audioLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
     audioSink_ = new QComboBox(audioGroup);
     audioSink_->setObjectName(QStringLiteral("audioSink"));
     audioSink_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     audioSink_->setMinimumContentsLength(18);
     audioSink_->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
-    scanAudio_ = new QPushButton(tr("Rescan audio outputs"),audioGroup);
+    scanAudio_ = new WrappingButton(tr("Rescan audio outputs"),audioGroup);
     scanAudio_->setObjectName(QStringLiteral("rescanAudioOutputs"));
     audioLayout->addRow(audioSink_);
     audioLayout->addRow(scanAudio_);
@@ -725,6 +849,7 @@ MainWindow::MainWindow() {
     auto* volumeRow = new QHBoxLayout;
     volumeRow->addWidget(volume_,1);
     volumeRow->addWidget(volumeValue);
+    volumeRow->setObjectName(QStringLiteral("volumeRow"));centerRowContents(volumeRow);
     audioLayout->addRow(tr("AF volume"),volumeRow);
     volume_->setToolTip(tr("AF gain relative to unity (0 dB); leftmost position mutes audio."));
     squelch_=new QSlider(Qt::Horizontal,amGroup);
@@ -734,6 +859,7 @@ MainWindow::MainWindow() {
     sqlValue->setObjectName(QStringLiteral("squelchValue"));
     auto* sqlRow=new QHBoxLayout;
     sqlRow->addWidget(squelch_,1); sqlRow->addWidget(sqlValue);
+    sqlRow->setObjectName(QStringLiteral("squelchRowLayout"));centerRowContents(sqlRow);
     squelchRow_=new QWidget(amGroup);
     sqlRow->setContentsMargins(0,0,0,0);
     squelchRow_->setLayout(sqlRow);
@@ -742,18 +868,20 @@ MainWindow::MainWindow() {
         sqlValue->setText(value==0?tr("Off"):QStringLiteral("%1 dBFS").arg(value-100));
         if(worker_) worker_->setSquelch(value/100.0);
     });
-    auto* amButtons = new QHBoxLayout;
-    startDemod_ = new QPushButton(tr("Start demodulation"),amGroup);
+    auto* amButtons = new QVBoxLayout;
+    startDemod_ = new WrappingButton(tr("Start demodulation"),amGroup);
     startDemod_->setObjectName(QStringLiteral("startDemodButton"));
-    stopDemod_ = new QPushButton(tr("Stop demodulation"),amGroup);
+    stopDemod_ = new WrappingButton(tr("Stop demodulation"),amGroup);
     stopDemod_->setObjectName(QStringLiteral("stopDemodButton"));
     amButtons->addWidget(startDemod_); amButtons->addWidget(stopDemod_);
     demodSummary_=new QLabel(tr("Demodulation stopped"),amGroup);
     demodSummary_->setObjectName(QStringLiteral("demodSummary"));
     demodSummary_->setWordWrap(true);
     demodSummary_->setTextFormat(Qt::PlainText);
+    demodSummary_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     amLayout->addRow(amButtons);
     amLayout->addRow(demodSummary_);
+    centerFormFields(amLayout);centerFormFields(audioLayout);
     controlLayout->addWidget(amGroup);
     controlLayout->addWidget(audioGroup);
     bookmarkPanel_=new QGroupBox(tr("Bookmarks"),controls);
@@ -766,7 +894,7 @@ MainWindow::MainWindow() {
     bookmarkList_->header()->setSectionResizeMode(0,QHeaderView::Stretch);
     bookmarkList_->header()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
     bookmarkLayout->addWidget(bookmarkList_);
-    editBookmarkButton_=new QPushButton(tr("Edit selected bookmark…"),bookmarkPanel_);editBookmarkButton_->setObjectName(QStringLiteral("editSelectedBookmark"));bookmarkLayout->addWidget(editBookmarkButton_);
+    editBookmarkButton_=new WrappingButton(tr("Edit selected bookmark…"),bookmarkPanel_);editBookmarkButton_->setObjectName(QStringLiteral("editSelectedBookmark"));bookmarkLayout->addWidget(editBookmarkButton_);
     connect(editBookmarkButton_,&QPushButton::clicked,this,[this]{auto* item=bookmarkList_->currentItem();if(item && item->parent())editBookmark(item->data(0,Qt::UserRole).toInt());});
     connect(bookmarkList_,&QTreeWidget::currentItemChanged,this,[this]{if(worker_)refreshControls();});
     bookmarkList_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -800,7 +928,7 @@ MainWindow::MainWindow() {
     });
     auto* audioRecordGroup=new QGroupBox(tr("Audio recording"),controls);
     auto* audioRecordLayout=new QVBoxLayout(audioRecordGroup);
-    chooseAudioRecordingDir_=new QPushButton(tr("Choose directory…"),audioRecordGroup);chooseAudioRecordingDir_->setObjectName(QStringLiteral("chooseAudioRecordingDirectory"));
+    chooseAudioRecordingDir_=new WrappingButton(tr("Choose directory…"),audioRecordGroup);chooseAudioRecordingDir_->setObjectName(QStringLiteral("chooseAudioRecordingDirectory"));
     audioRecordingDirectory_=QSettings().value(QStringLiteral("audioRecording/directory")).toString();
     audioRecordingFormat_=new QComboBox(audioRecordGroup);audioRecordingFormat_->setObjectName(QStringLiteral("audioRecordingFormat"));
     audioRecordingFormat_->addItem(tr("WAV (up to 4 GiB)"),static_cast<int>(AudioFileFormat::Wav));
@@ -808,13 +936,15 @@ MainWindow::MainWindow() {
     const int savedAudioFormat=audioRecordingFormat_->findData(QSettings().value(QStringLiteral("audioRecording/format"),static_cast<int>(AudioFileFormat::Wav)).toInt());
     audioRecordingFormat_->setCurrentIndex(savedAudioFormat>=0?savedAudioFormat:0);
     auto* audioFormatRow=new QHBoxLayout;audioFormatRow->addWidget(new QLabel(tr("Format"),audioRecordGroup));audioFormatRow->addWidget(audioRecordingFormat_,1);
+    audioFormatRow->setObjectName(QStringLiteral("audioFormatRow"));centerRowContents(audioFormatRow);
     audioRecordingDirLabel_=new QLabel(audioRecordingDirectory_.isEmpty()?tr("No recording directory selected"):QDir::toNativeSeparators(audioRecordingDirectory_),audioRecordGroup);
     audioRecordingDirLabel_->setTextFormat(Qt::PlainText);audioRecordingDirLabel_->setWordWrap(true);
-    auto* audioRecordButtons=new QHBoxLayout;
-    startAudioRecording_=new QPushButton(tr("Start recording"),audioRecordGroup);startAudioRecording_->setObjectName(QStringLiteral("startAudioRecordingButton"));
-    stopAudioRecording_=new QPushButton(tr("Stop recording"),audioRecordGroup);stopAudioRecording_->setObjectName(QStringLiteral("stopAudioRecordingButton"));
+    auto* audioRecordButtons=new QVBoxLayout;
+    startAudioRecording_=new WrappingButton(tr("Start recording"),audioRecordGroup);startAudioRecording_->setObjectName(QStringLiteral("startAudioRecordingButton"));
+    stopAudioRecording_=new WrappingButton(tr("Stop recording"),audioRecordGroup);stopAudioRecording_->setObjectName(QStringLiteral("stopAudioRecordingButton"));
     audioRecordingStatusLabel_=new QLabel(tr("Not recording"),audioRecordGroup);audioRecordingStatusLabel_->setObjectName(QStringLiteral("audioRecordingStatus"));audioRecordingStatusLabel_->setTextFormat(Qt::PlainText);audioRecordingStatusLabel_->setWordWrap(true);audioRecordingStatusLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     audioRecordButtons->addWidget(startAudioRecording_);audioRecordButtons->addWidget(stopAudioRecording_);
+    audioRecordButtons->setObjectName(QStringLiteral("audioRecordButtons"));
     audioRecordLayout->addWidget(chooseAudioRecordingDir_);audioRecordLayout->addWidget(audioRecordingDirLabel_);audioRecordLayout->addLayout(audioFormatRow);audioRecordLayout->addLayout(audioRecordButtons);audioRecordLayout->addWidget(audioRecordingStatusLabel_);controlLayout->addWidget(audioRecordGroup);
     connect(chooseAudioRecordingDir_,&QPushButton::clicked,this,[this]{const auto dir=QFileDialog::getExistingDirectory(this,tr("Select audio recording directory"),audioRecordingDirectory_);if(dir.isEmpty())return;audioRecordingDirectory_=dir;QSettings().setValue(QStringLiteral("audioRecording/directory"),dir);audioRecordingDirLabel_->setText(QDir::toNativeSeparators(dir));refreshControls();});
     connect(audioRecordingFormat_,&QComboBox::currentIndexChanged,this,[this]{QSettings().setValue(QStringLiteral("audioRecording/format"),audioRecordingFormat_->currentData());});
@@ -823,7 +953,7 @@ MainWindow::MainWindow() {
     auto* recordingGroup = new QGroupBox(tr("SigMF recording"), controls);
     auto* recordingLayout = new QVBoxLayout(recordingGroup);
     auto* directoryRow = new QHBoxLayout;
-    chooseRecordingDir_ = new QPushButton(tr("Choose directory…"), recordingGroup);
+    chooseRecordingDir_ = new WrappingButton(tr("Choose directory…"), recordingGroup);
     chooseRecordingDir_->setObjectName(QStringLiteral("chooseRecordingDirectory"));
     QSettings recordingSettings;
     recordingDirectory_ = recordingSettings.value(QStringLiteral("sigmf/directory")).toString();
@@ -835,10 +965,20 @@ MainWindow::MainWindow() {
 
     recordingLayout->addLayout(directoryRow);
     recordingLayout->addWidget(recordingDirLabel_);
-    auto* recordingRow = new QHBoxLayout;
-    startRecording_ = new QPushButton(tr("Start recording"), recordingGroup);
+    auto* iqFormatRow=new QHBoxLayout;
+    iqFormatRow->addWidget(new QLabel(tr("IQ format"),recordingGroup));
+    recordingFormat_=new QComboBox(recordingGroup);recordingFormat_->setObjectName(QStringLiteral("iqRecordingFormat"));
+    recordingFormat_->addItem(QStringLiteral("CF32"),static_cast<int>(IqRecordingFormat::Cf32));
+    recordingFormat_->addItem(QStringLiteral("CI16"),static_cast<int>(IqRecordingFormat::Ci16));
+    recordingFormat_->addItem(QStringLiteral("CI8"),static_cast<int>(IqRecordingFormat::Ci8));
+    const auto savedIqFormat=recordingFormat_->findData(QSettings().value(QStringLiteral("sigmf/format"),static_cast<int>(IqRecordingFormat::Cf32)).toInt());
+    recordingFormat_->setCurrentIndex(savedIqFormat>=0?savedIqFormat:0);
+    iqFormatRow->addWidget(recordingFormat_,1);centerRowContents(iqFormatRow);recordingLayout->addLayout(iqFormatRow);
+    connect(recordingFormat_,&QComboBox::currentIndexChanged,this,[this]{QSettings().setValue(QStringLiteral("sigmf/format"),recordingFormat_->currentData());});
+    auto* recordingRow = new QVBoxLayout;
+    startRecording_ = new WrappingButton(tr("Start recording"), recordingGroup);
     startRecording_->setObjectName(QStringLiteral("startRecordingButton"));
-    stopRecording_ = new QPushButton(tr("Stop recording"), recordingGroup);
+    stopRecording_ = new WrappingButton(tr("Stop recording"), recordingGroup);
     stopRecording_->setObjectName(QStringLiteral("stopRecordingButton"));
     recordingStatusLabel_ = new QLabel(tr("Not recording"), recordingGroup);
     recordingStatusLabel_->setObjectName(QStringLiteral("recordingStatus"));
@@ -846,6 +986,7 @@ MainWindow::MainWindow() {
     recordingStatusLabel_->setWordWrap(true);
     recordingStatusLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     recordingRow->addWidget(startRecording_); recordingRow->addWidget(stopRecording_);
+    recordingRow->setObjectName(QStringLiteral("iqRecordButtons"));
     recordingLayout->addLayout(recordingRow);
     recordingLayout->addWidget(recordingStatusLabel_);
     controlLayout->addWidget(recordingGroup);
@@ -860,7 +1001,8 @@ MainWindow::MainWindow() {
         refreshControls();
     });
     connect(startRecording_, &QPushButton::clicked, this, [this] {
-        send({Operation::StartRecording, 0, {}, recordingDirectory_.toStdString()});
+        Command command{Operation::StartRecording,0,{},recordingDirectory_.toStdString()};
+        command.iqFormat=static_cast<IqRecordingFormat>(recordingFormat_->currentData().toInt());send(std::move(command));
     });
     connect(stopRecording_, &QPushButton::clicked, this, [this] { send({Operation::StopRecording, 0, {}, {}}); });
     // Device settings are an independent, non-modal dock (not a second receiver).
@@ -1100,11 +1242,13 @@ void MainWindow::setupLanguageMenu() {
 }
 
 MainWindow::~MainWindow() {
-    if(!importedSettings_)saveCurrentSettings();
+    if(!importedSettings_ && !pendingReset_)saveCurrentSettings();
     rigControl_->stop();
     worker_.reset(); // Finish recording and release hardware before a language restart.
     if(importedSettings_ && !restoreSettings(*importedSettings_))
         QMessageBox::critical(nullptr,tr("Import"),tr("Could not save the imported settings."));
+    if(pendingReset_ && !resetSettings(pendingReset_->bookmarks,pendingReset_->bands))
+        QMessageBox::critical(nullptr,tr("Reset all settings"),tr("Could not reset the settings. Some data may not have been reset."));
 }
 void MainWindow::saveCurrentSettings() {
     QSettings settings;
@@ -1174,6 +1318,7 @@ void MainWindow::refreshControls() {
     const bool recordingBusy = recordingPhase_ == RecordingPhase::Recording || recordingPhase_ == RecordingPhase::Finalizing;
     if (scroll_->widget()) scroll_->widget()->setEnabled(!busy_);
     chooseRecordingDir_->setEnabled(!busy_ && !recordingBusy);
+    recordingFormat_->setEnabled(!busy_ && !recordingBusy);
     startRecording_->setEnabled(!busy_ && streaming_ && !playback && !recordingBusy && !recordingDirectory_.isEmpty());
     stopRecording_->setEnabled(!busy_ && recordingPhase_ == RecordingPhase::Recording);
     const bool audioRecordingBusy=audioRecordingPhase_==RecordingPhase::Recording || audioRecordingPhase_==RecordingPhase::Finalizing;
@@ -1225,7 +1370,7 @@ void MainWindow::refreshControls() {
     receiveFrequency_->setEnabled(tuneAvailable);
     tune_->setEnabled(tuneAvailable && receiveFrequency_->hasAcceptableInput());
     iqOffsetMode_->setEnabled(!busy_);iqOffsetFixed_->setEnabled(!busy_ && iqOffsetMode_->currentData().toInt()==static_cast<int>(OffsetMode::Fixed));
-    centerOnReceive_->setText(iqOffsetMode_->currentData().toInt()==static_cast<int>(OffsetMode::Off)?tr("Clear frequency offset"):tr("Apply IQ frequency offset"));
+    static_cast<WrappingButton*>(centerOnReceive_)->setWrappingText(iqOffsetMode_->currentData().toInt()==static_cast<int>(OffsetMode::Off)?tr("Clear frequency offset"):tr("Apply IQ frequency offset"));
     centerOnReceive_->setEnabled(tuneAvailable && !recordingBusy && tuningState_->centerTunable && tuningState_->receiveHz && tuningState_->centerHz &&
         (iqOffsetMode_->currentData().toInt()!=static_cast<int>(OffsetMode::Off) || *tuningState_->receiveHz != *tuningState_->centerHz));
 }
@@ -1333,6 +1478,25 @@ void MainWindow::manageBookmarks() {
     refreshBookmarkList();
     if(item) recallBookmark(*item);
 }
+void MainWindow::resetAll() {
+    if(busy_) {QMessageBox::information(this,tr("Reset all settings"),tr("Please wait until the current operation finishes."));return;}
+    QDialog dialog(this);dialog.setObjectName(QStringLiteral("resetAllDialog"));dialog.setWindowTitle(tr("Reset all settings"));
+    QVBoxLayout layout(&dialog);
+    auto* message=new QLabel(tr("Reset application and device settings and restart Quadrawave? Active reception and recordings will stop. This cannot be undone; export a backup first if needed. Recorded files and exported backups will not be deleted."),&dialog);
+    message->setWordWrap(true);layout.addWidget(message);
+    auto* bookmarks=new QCheckBox(tr("Also delete bookmarks"),&dialog);bookmarks->setObjectName(QStringLiteral("resetBookmarks"));layout.addWidget(bookmarks);
+    auto* bands=new QCheckBox(tr("Also delete band plans"),&dialog);bands->setObjectName(QStringLiteral("resetBands"));layout.addWidget(bands);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Reset and restart"));
+    buttons->button(QDialogButtonBox::Ok)->setDefault(false);
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    layout.addWidget(buttons);
+    if(dialog.exec()!=QDialog::Accepted)return;
+    pendingReset_=ResetOptions{bookmarks->isChecked(),bands->isChecked()};
+    emit restartRequested();
+}
 void MainWindow::exportData(TransferKind kind) {
     const auto name=kind==TransferKind::Settings?QStringLiteral("quadrawave-settings.json"):kind==TransferKind::Bookmarks?QStringLiteral("quadrawave-bookmarks.json"):QStringLiteral("quadrawave-bands.json");
     const auto path=QFileDialog::getSaveFileName(this,tr("Export"),name,tr("JSON files (*.json)"));if(path.isEmpty())return;
@@ -1390,9 +1554,19 @@ void MainWindow::refreshBookmarkList() {
     if(!bookmarkList_) return;
     const auto store=loadBookmarks();bookmarkList_->clear();
     spectrumWidget_->setBookmarks(store.entries);
+    struct Group { QString category; QVector<int> indexes; };
+    QVector<Group> groups;
     for(const auto& category:bookmarkCategories(store)) {
-        const auto indexes=bookmarkIndexes(store,category);
+        auto indexes=bookmarkIndexes(store,category);
         if(category.isEmpty()&&indexes.isEmpty()) continue;
+        groups.append({category,std::move(indexes)});
+    }
+    std::stable_sort(groups.begin(),groups.end(),[&store](const Group& a,const Group& b) {
+        if(a.indexes.isEmpty())return false;
+        if(b.indexes.isEmpty())return true;
+        return store.entries[a.indexes.first()].frequency<store.entries[b.indexes.first()].frequency;
+    });
+    for(const auto& [category,indexes]:groups) {
         auto* group=new QTreeWidgetItem(bookmarkList_,{category.isEmpty()?tr("Uncategorized"):category});
         for(const int i:indexes) {
             const auto& b=store.entries[i];auto* item=new QTreeWidgetItem(group,{b.name,QString::number(b.frequency)});
@@ -1577,6 +1751,12 @@ void MainWindow::receive(Reply reply) {
 void MainWindow::renderStreamStatus() {
     if (!worker_) return;
     const auto state = worker_->streamStatus();
+    const auto dbfs=[](double value) {
+        return value>0 && std::isfinite(value)?QString::number(20*std::log10(value),'f',1):QStringLiteral("−∞");
+    };
+    const bool levelReady=state.active && state.iqLevelAvailable;
+    iqLevel_->setText(tr("IQ RMS %1 · Peak %2 dBFS")
+        .arg(levelReady?dbfs(state.rms):QStringLiteral("—"),levelReady?dbfs(state.iqPeak):QStringLiteral("—")));
     streaming_ = state.active;
     playbackEnded_=state.playbackEnded;
     const auto& rec = state.recording;
@@ -1603,21 +1783,24 @@ void MainWindow::renderStreamStatus() {
             .arg(state.demod.ecssSideband==EcssSideband::Both?QStringLiteral("DSB"):state.demod.ecssSideband==EcssSideband::Upper?QStringLiteral("USB"):QStringLiteral("LSB"))
             .arg(state.demod.carrierLocked?tr("Carrier locked"):state.demod.carrierHoldover?tr("Carrier lost · free-running"):tr("Carrier search · muted"))
             .arg(state.demod.carrierOffsetHz,0,'f',1);
-        else if(state.demod.mode==DemodMode::NBFM) message=tr("NBFM · 48 kHz mono · %1 · %2 dBFS")
+        else if(state.demod.mode==DemodMode::NBFM) message=tr("NFM · 48 kHz mono · %1 · %2 dBFS")
             .arg(state.demod.squelchOpen?tr("Squelch open"):tr("Squelch closed"))
             .arg(state.demod.channelPowerDbfs,0,'f',1);
         else if(state.demod.mode==DemodMode::USB) message=tr("USB · 48 kHz mono");
         else if(state.demod.mode==DemodMode::LSB) message=tr("LSB · 48 kHz mono");
-        else if(state.demod.mode==DemodMode::BroadcastFmMono) message=tr("BC FM · 48 kHz mono");
-        else if(state.demod.pilotLocked) message=tr("BC FM · 48 kHz stereo · 19 kHz pilot detected");
-        else message=tr("BC FM · 19 kHz pilot not detected · mono fallback");
+        else if(state.demod.mode==DemodMode::BroadcastFmMono) message=tr("WFM · 48 kHz mono");
+        else if(state.demod.pilotLocked) message=tr("WFM · 48 kHz stereo · 19 kHz pilot detected");
+        else message=tr("WFM · 19 kHz pilot not detected · mono fallback");
         QString summary;
         if(state.demod.mode==DemodMode::ECSS)
-            summary=tr("%1 · PLL offset %2 Hz").arg(state.demod.carrierLocked?tr("Carrier locked"):state.demod.carrierHoldover?tr("Carrier lost · free-running"):tr("Carrier search · muted")).arg(state.demod.carrierOffsetHz,0,'f',1);
+            summary=(state.demod.carrierLocked?tr("Carrier locked"):state.demod.carrierHoldover?tr("Carrier lost · free-running"):tr("Carrier search · muted"))
+                +QStringLiteral("\n")+tr("PLL offset %1 Hz").arg(state.demod.carrierOffsetHz,0,'f',1);
         else if(state.demod.mode==DemodMode::NBFM)
-            summary=tr("%1 · %2 dBFS").arg(state.demod.squelchOpen?tr("Squelch open"):tr("Squelch closed")).arg(state.demod.channelPowerDbfs,0,'f',1);
+            summary=(state.demod.squelchOpen?tr("Squelch open"):tr("Squelch closed"))
+                +QStringLiteral("\n")+QStringLiteral("%1 dBFS").arg(state.demod.channelPowerDbfs,0,'f',1);
         else if(state.demod.mode==DemodMode::BroadcastFmStereo)
-            summary=state.demod.pilotLocked?tr("Stereo · 19 kHz pilot detected"):tr("19 kHz pilot not detected · mono fallback");
+            summary=state.demod.pilotLocked?tr("Stereo")+QStringLiteral("\n")+tr("19 kHz pilot detected")
+                :tr("19 kHz pilot not detected")+QStringLiteral("\n")+tr("Mono fallback");
         demodSummary_->setText(summary);
         if(isFm(state.demod.mode)) message+=tr(" · De-emphasis %1 µs").arg(state.demod.fmDeemphasisUs);
         message+=tr(" · %1 frames · AF RMS %2 · drops %3")
@@ -1632,10 +1815,12 @@ void MainWindow::renderStreamStatus() {
                 .arg(state.demod.afQueueMs,0,'f',1).arg(static_cast<qulonglong>(state.demod.afUnderruns));
         if(!state.demod.audioError.empty()) {
             const auto error=tr(" · AF output error: %1").arg(q(state.demod.audioError));
-            message+=error; demodSummary_->setText(demodSummary_->text().isEmpty()?tr("AF output error: %1").arg(q(state.demod.audioError)):demodSummary_->text()+error);
+            message+=error; const auto detail=tr("AF output error: %1").arg(q(state.demod.audioError));
+            demodSummary_->setText(demodSummary_->text().isEmpty()?detail:demodSummary_->text()+QStringLiteral("\n")+detail);
         } else if(state.demod.audioSwitching) {
             const auto switching=tr(" · Switching AF output…");
-            message+=switching; demodSummary_->setText(demodSummary_->text().isEmpty()?tr("Switching AF output…"):demodSummary_->text()+switching);
+            message+=switching; const auto detail=tr("Switching AF output…");
+            demodSummary_->setText(demodSummary_->text().isEmpty()?detail:demodSummary_->text()+QStringLiteral("\n")+detail);
         }
         demodStatus_->setText(message);
     }
@@ -1654,7 +1839,7 @@ void MainWindow::renderStreamStatus() {
     if (rec.phase != RecordingPhase::Idle) {
         recordingText += tr(" · %1 samples · %2 MiB")
             .arg(QLocale().toString(static_cast<qulonglong>(rec.samples)))
-            .arg(static_cast<double>(rec.samples) * sizeof(IqSample) / (1024.0 * 1024.0), 0, 'f', 1);
+            .arg(static_cast<double>(rec.samples) * rec.bytesPerSample / (1024.0 * 1024.0), 0, 'f', 1);
         recordingText += QStringLiteral("\n") + QDir::toNativeSeparators(q(rec.basePath));
     }
     recordingStatusLabel_->setText(recordingText);

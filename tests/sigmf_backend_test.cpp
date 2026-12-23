@@ -1,15 +1,66 @@
 #include "sigmf_backend.hpp"
+#include "sigmf_recorder.hpp"
 #include "test_support.hpp"
 #include <QCoreApplication>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QtEndian>
+#include <array>
 #include <bit>
-int main(int argc,char** argv) {
-    QCoreApplication app(argc,argv);QTemporaryDir dir;check(dir.isValid(),"Cannot create temp directory");const auto base=dir.filePath("capture");
+#include <limits>
+
+namespace {
+void playbackCf32Fixture(const QString& base) {
     QFile meta(base+".sigmf-meta");check(meta.open(QIODevice::WriteOnly),"Cannot write metadata");meta.write(R"({"global":{"core:datatype":"cf32_le","core:sample_rate":48000},"captures":[{"core:sample_start":0,"core:frequency":7100000}]})");meta.close();
     QFile data(base+".sigmf-data");check(data.open(QIODevice::WriteOnly),"Cannot write IQ data");char bytes[8];qToLittleEndian(std::bit_cast<quint32>(0.5f),bytes);qToLittleEndian(std::bit_cast<quint32>(-0.25f),bytes+4);data.write(bytes,8);data.close();
     auto backend=qw::makeSigmfBackend((base+".sigmf-meta").toStdString());backend->open(0);const auto snapshot=backend->snapshot();check(snapshot.playback&&snapshot.playbackSamples==1,"Incorrect SigMF snapshot");
     backend->startStream();std::array<qw::IqSample,8> samples{};const auto result=backend->readStream(samples);check(result.kind==qw::ReadKind::Samples&&result.count==1&&samples[0]==qw::IqSample(0.5f,-0.25f),"Incorrect SigMF IQ data");
     check(backend->readStream(samples).kind==qw::ReadKind::EndOfStream,"SigMF end not reported");backend->stopStream();backend->close();
+}
+void recordAndReplay(const QString& directory,qw::IqRecordingFormat format,const char* datatype,int bytesPerSample,const QByteArray& expected) {
+    qw::SigmfRecorder recorder(directory.toStdString(),"test",48000,7100000,format);
+    qw::IqBlock block{};block.count=4;
+    block.samples[0]={-1.0f,1.0f};block.samples[1]={0.5f,-0.25f};block.samples[2]={2.0f,-2.0f};block.samples[3]={0.0f,1.0f/128.0f};
+    recorder.enqueue(block);recorder.finish();recorder.join();
+    const auto status=recorder.status();check(status.phase==qw::RecordingPhase::Completed,"Recording failed");
+    check(status.samples==4 && status.bytesPerSample==bytesPerSample,"Incorrect recording counters");
+    const auto base=QString::fromStdString(status.basePath);
+    QFile meta(base+".sigmf-meta");check(meta.open(QIODevice::ReadOnly),"Missing recorded metadata");
+    const auto global=QJsonDocument::fromJson(meta.readAll()).object().value("global").toObject();
+    check(global.value("core:datatype").toString()==QString::fromLatin1(datatype),"Incorrect datatype in metadata");
+    QFile data(base+".sigmf-data");check(data.open(QIODevice::ReadOnly),"Missing recorded data");const auto bytes=data.readAll();
+    check(bytes.size()==4*bytesPerSample,"Incorrect data size");
+    if(!expected.isEmpty())check(bytes==expected,"Incorrect integer bytes or interleaving");
+    auto backend=qw::makeSigmfBackend((base+".sigmf-data").toStdString());backend->open(0);check(backend->snapshot().playbackSamples==4,"Incorrect playback length");backend->startStream();
+    std::array<qw::IqSample,8> decoded{};const auto read=backend->readStream(decoded);check(read.count==4,"Incorrect playback sample count");
+    check(decoded[0].real()==-1.0f && decoded[1]==qw::IqSample(0.5f,-0.25f),"Incorrect normalized IQ playback");
+    if(format==qw::IqRecordingFormat::Cf32)check(decoded[2]==qw::IqSample(2.0f,-2.0f),"CF32 must preserve samples outside unit range");
+    else {const float max=format==qw::IqRecordingFormat::Ci16?32767.0f/32768.0f:127.0f/128.0f;check(decoded[0].imag()==max && decoded[2]==qw::IqSample(max,-1.0f),"Integer IQ clipping is incorrect");}
+    check(decoded[3]==qw::IqSample(0.0f,1.0f/128.0f),"Incorrect small integer IQ sample");
+    check(backend->readStream(decoded).kind==qw::ReadKind::EndOfStream,"Recorded IQ end not reported");backend->stopStream();backend->close();
+}
+void nonFiniteInteger(const QString& directory) {
+    qw::SigmfRecorder recorder(directory.toStdString(),"test",48000,7100000,qw::IqRecordingFormat::Ci8);
+    qw::IqBlock block{};block.count=1;block.samples[0]={std::numeric_limits<float>::quiet_NaN(),0};recorder.enqueue(block);recorder.finish();recorder.join();
+    check(recorder.status().phase==qw::RecordingPhase::Failed,"Non-finite integer IQ must fail");
+}
+void rejectsInvalidLength(const QString& base,const char* datatype,int length) {
+    QFile meta(base+".sigmf-meta");check(meta.open(QIODevice::WriteOnly),"Cannot write invalid fixture metadata");
+    meta.write(QByteArray("{\"global\":{\"core:datatype\":\"")+datatype+"\",\"core:sample_rate\":48000},\"captures\":[{\"core:sample_start\":0,\"core:frequency\":7100000}]}");meta.close();
+    QFile data(base+".sigmf-data");check(data.open(QIODevice::WriteOnly),"Cannot write invalid fixture data");data.write(QByteArray(length,'\0'));data.close();
+    auto backend=qw::makeSigmfBackend((base+".sigmf-meta").toStdString());
+    rejects([&]{backend->open(0);},"Incomplete IQ pairs must be rejected");
+}
+}
+int main(int argc,char** argv) {
+    QCoreApplication app(argc,argv);QTemporaryDir dir;check(dir.isValid(),"Cannot create temp directory");
+    playbackCf32Fixture(dir.filePath("fixture"));
+    recordAndReplay(dir.path(),qw::IqRecordingFormat::Cf32,"cf32_le",8,{});
+    recordAndReplay(dir.path(),qw::IqRecordingFormat::Ci16,"ci16_le",4,QByteArray::fromHex("0080ff7f004000e0ff7f008000000001"));
+    recordAndReplay(dir.path(),qw::IqRecordingFormat::Ci8,"ci8",2,QByteArray::fromHex("807f40e07f800001"));
+    nonFiniteInteger(dir.path());
+    rejectsInvalidLength(dir.filePath("invalid_ci8"),"ci8",1);
+    rejectsInvalidLength(dir.filePath("invalid_ci16"),"ci16_le",2);
 }

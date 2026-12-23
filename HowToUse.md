@@ -12,6 +12,8 @@ This guide describes the English interface. The **Language** menu also offers Ja
 
 Device settings and the receive frequency are saved for identifiable receivers. A uniquely identified receiver that was still attached when Quadrawave closed can be reattached automatically at the next start. Demodulation and recording are not started automatically. When hardware automatic gain is switched off, Quadrawave restores the saved manual gain where available.
 
+**File → Reset all settings…** resets application and saved device settings and restarts Quadrawave. Bookmarks and band plans are kept unless their respective deletion boxes are checked. Active reception and recordings stop; recorded files, exported backups, and any manually installed device-setting policy file are not deleted. Export settings, bookmarks, or band plans first if you need a backup.
+
 ## Tune and listen
 
 1. Enter a receive frequency in Hz and select **Tune**, or select a band from the dropdown above the spectrum. The adjacent **Edit bands…** button opens the band-plan editor.
@@ -22,11 +24,14 @@ The **+** and **−** buttons step within the active band. The up/down keys can 
 
 For CW, the displayed receive frequency is the signal's carrier frequency. The sidetone is adjustable from 500 to 1,000 Hz (default 800 Hz), and the receive bandwidth from 100 to 1,000 Hz (default 500 Hz). Changing the sidetone does not change the receive frequency.
 
-**IQ frequency offset** can be set to Off, Auto, or Fixed to help keep the desired passband away from a receiver's DC artifact. The fixed value is receive frequency minus IQ center frequency. Use **Apply IQ frequency offset** to apply the selected policy to the current frequency; with offset Off, **Clear frequency offset** centers the IQ frequency on the receiver frequency. Some combinations of sample rate, filter bandwidth, and offset cannot fit in the usable IQ band and will be rejected.
+**IQ frequency offset** can be set to Off, Auto, or Fixed to help keep the desired passband away from a receiver's DC artifact. The fixed value is receive frequency minus IQ center frequency. Use **Apply IQ frequency offset** to apply the selected policy to the current frequency; with offset Off, **Clear frequency offset** centers the IQ frequency on the receiver frequency. Fixed offsets are not required to keep the passband away from DC, so a small offset may leave a DC artifact inside the passband. Some combinations of sample rate, filter bandwidth, and offset cannot fit in the usable IQ band and will be rejected.
+
+The IQ input display shows RMS over the sampled bandwidth and the peak absolute I or Q component, held for one second. Both use normalized amplitude 1 as 0 dBFS; complex RMS can exceed 0 dBFS. Device and driver scaling can vary, so these are not calibrated ADC measurements and do not prove whether the ADC has clipped.
 
 ## Spectrum and waterfall
 
 - Set **FFT points**, **Window**, and **Zoom** above the spectrum. Select **Entire band** to view the active band when possible.
+- Select **Center on receive frequency** to center the spectrum and waterfall on the receive frequency. If the current view would extend beyond the sampled IQ bandwidth, increase the zoom or change the IQ frequency offset. Select a zoom factor before centering from the entire-band view.
 - Click the spectrum to tune, scroll over it to zoom around the pointer, and drag horizontally to pan. Drag a receive-passband edge to adjust the filter.
 - Right-click the dB scale on the left side of the spectrum to set the minimum or maximum level, or reset the range to −120 to 0 dBFS/bin. The range is saved.
 - The waterfall has its own palette, minimum and maximum dB levels, and rows-per-second controls. Use **View → Show waterfall** to hide or show it, and drag the divider between the spectrum and waterfall to resize them.
@@ -34,7 +39,7 @@ For CW, the displayed receive frequency is the signal's carrier frequency. The s
 
 ## Bookmarks and bands
 
-Use **Bookmarks → Bookmark current reception…** to save the current frequency and demodulation settings. Bookmarks are grouped by category in the right-hand list. Click an entry to recall it. Use **Edit selected bookmark…** or right-click an entry to edit or delete it; **Manage bookmarks…** provides category and entry management.
+Use **Bookmarks → Bookmark current reception…** to save the current frequency and demodulation settings. Bookmarks are grouped by category in the right-hand list. Categories are ordered by their lowest bookmark frequency, with empty categories last; entries within each category are ordered by frequency. Click an entry to recall it. Use **Edit selected bookmark…** or right-click an entry to edit or delete it; **Manage bookmarks…** provides category and entry management.
 
 Visible bookmarked stations can also be selected from their labels on the spectrum. If several labels overlap, click the combined label to choose a station. The Bookmarks menu controls visibility of the list and spectrum labels. Bookmarks do not store hardware gain or the selected audio output.
 
@@ -44,9 +49,9 @@ Select a band from the band dropdown to tune to its target. **Edit bands…** ma
 
 **Audio recording** saves demodulated audio. Select an existing directory and WAV or RF64, start demodulation, then select **Start recording** in the audio recording panel. Audio is 48 kHz, 16-bit PCM, mono or stereo according to the active mode. WAV is limited to approximately 4 GiB; RF64 supports larger files but requires a compatible player.
 
-**SigMF recording** saves IQ independently of audio recording. Select a directory in the SigMF panel and start recording while receiving IQ. Some device changes and IQ-center retuning require recording to stop first. Recording errors and detected discontinuities are reported in the interface.
+**SigMF recording** saves IQ independently of audio recording. Select a directory and an IQ format in the SigMF panel, then start recording while receiving IQ. CF32 is 32-bit float per component (`cf32_le`, 8 bytes per IQ pair); CI16 is signed 16-bit integer (`ci16_le`, 4 bytes per pair); CI8 is signed 8-bit integer (`ci8`, 2 bytes per pair). CF32 is the default. Integer formats scale normalized samples by 32768 or 128, round to the nearest integer, and clip out-of-range values; they lose precision compared with CF32. Non-finite samples cause integer recording to stop with an error. The selected format is saved and cannot be changed while a recording is active or finalizing. Some device changes and IQ-center retuning require recording to stop first. Recording errors and detected discontinuities are reported in the interface.
 
-To play a recording, detach any physical receiver and select **File → Open SigMF recording…**. Choose its `.sigmf-meta` or `.sigmf-data` file; the matching pair must be in the same directory. Playback uses the recording's fixed IQ center and sample rate. Use **File → Restart SigMF playback** to replay from the beginning, and **File → Detach SigMF recording** to close it. Playback currently supports single-channel `cf32_le` recordings with one fixed-frequency capture; seeking and variable-speed playback are not supported.
+To play a recording, detach any physical receiver and select **File → Open SigMF recording…**. Choose its `.sigmf-meta` or `.sigmf-data` file; the matching pair must be in the same directory. Playback uses the recording's fixed IQ center and sample rate. Use **File → Restart SigMF playback** to replay from the beginning, and **File → Detach SigMF recording** to close it. Playback supports single-channel `cf32_le`, `ci16_le`, and `ci8` recordings with one fixed-frequency capture; seeking and variable-speed playback are not supported.
 
 ## External control
 

@@ -64,11 +64,12 @@ TuningPlan TuningController::plan(double receiveHz, bool forceCenter,OffsetPolic
     const double half=*state_.usableHalfWidthHz;
     const auto valid=[&](double offset) {
         const double lo=offset+policy.passbandLowHz,hi=offset+policy.passbandHighHz;
-        return std::isfinite(offset) && lo>=-half && hi<=half && (lo>=policy.dcGuardHz || hi<=-policy.dcGuardHz);
+        return std::isfinite(offset) && lo>=-half && hi<=half &&
+            (policy.mode==OffsetMode::Fixed || lo>=policy.dcGuardHz || hi<=-policy.dcGuardHz);
     };
     if(!forceCenter && state_.centerHz && valid(receiveHz-*state_.centerHz))return {receiveHz,std::nullopt};
     if(policy.mode==OffsetMode::Fixed) {
-        if(!valid(policy.fixedHz))throw std::out_of_range("Fixed offset cannot avoid DC while keeping the passband inside the IQ band");
+        if(!valid(policy.fixedHz))throw std::out_of_range("Fixed offset does not keep the passband inside the IQ band");
         const double center=receiveHz-policy.fixedHz;
         if(state_.centerHz && center==*state_.centerHz)return {receiveHz,std::nullopt};
         if(!canSetCenter(center))throw std::out_of_range("Offset IQ center is outside the receiver tuning range");
@@ -100,8 +101,9 @@ void TuningController::commit(const TuningPlan& plan,OffsetPolicy policy) {
         if(!state_.centerHz || !state_.usableHalfWidthHz)throw std::runtime_error("Cannot validate read-back IQ offset");
         const double offset=plan.receiveHz-*state_.centerHz;
         const double lo=offset+policy.passbandLowHz,hi=offset+policy.passbandHighHz;
-        if(lo< -*state_.usableHalfWidthHz || hi>*state_.usableHalfWidthHz || (lo<policy.dcGuardHz && hi> -policy.dcGuardHz))
-            throw std::runtime_error("Read-back IQ center does not keep the passband away from DC and IQ edges");
+        if(lo< -*state_.usableHalfWidthHz || hi>*state_.usableHalfWidthHz ||
+           (policy.mode==OffsetMode::Auto && lo<policy.dcGuardHz && hi> -policy.dcGuardHz))
+            throw std::runtime_error("Read-back IQ center does not satisfy the IQ bandwidth or automatic DC guard");
     }
     state_.receiveHz = plan.receiveHz;
     state_.offsetHz = plan.receiveHz - *state_.centerHz;

@@ -8,7 +8,9 @@
 namespace qw {
 SMeterWidget::SMeterWidget(QWidget* parent):QWidget(parent) {
     setMinimumSize(260,std::max(112,fontMetrics().height()*2+82));
-    setMaximumWidth(440);
+    // The dial scales with the available height; extra width only adds blank
+    // space beside it. Keep the face close to its natural 320-pixel width.
+    setMaximumWidth(340);
     setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
     setToolTip(tr("Channel IQ power before detection and DSP AGC. Relative S9 requires a known reference signal and fixed receiver gain."));
     needleAnimation_.setDuration(100);

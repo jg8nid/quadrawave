@@ -25,6 +25,7 @@ struct Command {
     EcssSideband ecssSideband=EcssSideband::Both;
     double ssbLowCut=ssbLowCutHz;
     AudioFileFormat audioFormat=AudioFileFormat::Wav;
+    IqRecordingFormat iqFormat=IqRecordingFormat::Cf32;
     OffsetMode offsetMode=OffsetMode::Off;
     double fixedOffsetHz=100000;
     bool bookmarkTune=false;
