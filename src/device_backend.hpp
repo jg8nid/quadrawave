@@ -34,6 +34,8 @@ struct Snapshot {
     std::vector<Setting> settings;
     std::vector<std::string> warnings;
     TuningCapabilities tuning;
+    bool playback=false;
+    std::uint64_t playbackSamples=0;
 };
 struct Reply {
     std::vector<DeviceInfo> devices;
@@ -42,6 +44,12 @@ struct Reply {
     std::optional<TuningState> tuning;
     std::string profileId;
     bool saveProfile = false;
+    std::optional<DemodMode> demodMode;
+    std::optional<double> demodBandwidthHz;
+    std::optional<std::string> afSink;
+    std::optional<double> fmDeemphasisUs;
+    std::optional<double> ssbLowCut;
+    std::optional<EcssSideband> ecssSideband;
 };
 class Backend {
 public:
@@ -52,7 +60,7 @@ public:
     virtual void selectChannel(std::size_t channel) = 0;
     virtual Snapshot snapshot() = 0;
     virtual void write(const std::string& id, const std::string& value) = 0;
-    // Read back only live controls (not stream geometry or driver capabilities).
+    // Read back cached controls after a live write without restarting the stream.
     virtual void refreshLiveSettings(Snapshot& snapshot) = 0;
     virtual void setCenterFrequency(double hz) = 0;
     virtual void startStream() = 0;

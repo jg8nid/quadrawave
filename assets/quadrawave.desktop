@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Quadrawave
+Comment=Software-defined radio receiver
+Exec=quadrawave
+Icon=quadrawave
+Terminal=false
+Categories=Network;HamRadio;

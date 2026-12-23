@@ -1,8 +1,15 @@
 #include "device_worker.hpp"
 #include "sigmf_recorder.hpp"
+#include "audio_recorder.hpp"
+#include "sigmf_backend.hpp"
 #include "device_profile.hpp"
 #include "am_demod.hpp"
+#include "fm_demod.hpp"
+#include "ssb_demod.hpp"
+#include "cw_demod.hpp"
+#include "ecss_demod.hpp"
 #include "af_output.hpp"
+#include "dsp_agc.hpp"
 #include <exception>
 #include <algorithm>
 #include <chrono>
@@ -16,18 +23,44 @@ using Clock = std::chrono::steady_clock;
 struct DemodConfig {
     std::string sink;
     double bandwidth;
+    std::uint64_t generation=0, sinkRevision=0;
+    DemodMode mode=DemodMode::AM;
+    double deemphasisUs=50;
+    EcssSideband ecssSideband=EcssSideband::Both;
+    double ssbLowCut=ssbLowCutHz;
 };
+OffsetPolicy offsetPolicy(const Command& command,const std::shared_ptr<const DemodConfig>& active) {
+    const auto mode=active?active->mode:command.mode;
+    const double width=active?active->bandwidth:command.bandwidthHz;
+    const double low=active?active->ssbLowCut:command.ssbLowCut;
+    const auto side=active?active->ecssSideband:command.ecssSideband;
+    OffsetPolicy policy;policy.mode=command.offsetMode;policy.fixedHz=command.fixedOffsetHz;
+    if(mode==DemodMode::USB){policy.passbandLowHz=low;policy.passbandHighHz=low+width;}
+    else if(mode==DemodMode::LSB){policy.passbandLowHz=-low-width;policy.passbandHighHz=-low;}
+    else if(mode==DemodMode::ECSS && side==EcssSideband::Upper){policy.passbandLowHz=0;policy.passbandHighHz=width/2;}
+    else if(mode==DemodMode::ECSS && side==EcssSideband::Lower){policy.passbandLowHz=-width/2;policy.passbandHighHz=0;}
+    else {policy.passbandLowHz=-width/2;policy.passbandHighHz=width/2;}
+    return policy;
+}
 class IqSession {
 public:
     IqQueue queue;
     std::atomic<std::uint64_t> consumed{0};
     std::atomic<double> rms{0};
     std::atomic<float>& volume;
+    std::atomic<double>& squelch;
+    std::atomic<double>& cwPitch;
+    DspAgcSettings& dspAgc;
     std::atomic<std::shared_ptr<const DemodConfig>> config;
+    std::atomic<std::shared_ptr<AudioRecorder>> audioRecording;
     DemodStatus demodStatus() const { std::lock_guard lock(mutex_); return status_; }
-    explicit IqSession(std::atomic<float>& level): volume(level), consumer_([this] {
-        std::unique_ptr<AmDemod> am;
+    explicit IqSession(std::atomic<float>& level,std::atomic<double>& sql,std::atomic<double>& pitch,DspAgcSettings& agc,
+        std::atomic<std::shared_ptr<const SpectrumFrame>>& spectrum,
+        std::atomic<std::shared_ptr<const SpectrumConfig>>& spectrumConfig,const AfSinkFactory& audioFactory)
+        : volume(level), squelch(sql), cwPitch(pitch), dspAgc(agc), spectrumWorker_(spectrumConfig,spectrum),consumer_([this,&audioFactory] {
+        std::unique_ptr<Demodulator> demod;
         std::unique_ptr<AfOutput> audio;
+        DspAgc afAgc;
         std::shared_ptr<const DemodConfig> current;
         double rate=0, offset=0;
         std::uint64_t expected=0;
@@ -37,41 +70,73 @@ public:
                 power += static_cast<double>(std::norm(block->samples[i]));
             rms.store(std::sqrt(power / static_cast<double>(block->count)), std::memory_order_relaxed);
             consumed.fetch_add(block->count, std::memory_order_relaxed);
+            spectrumWorker_.submit(*block); // Non-blocking display-only copy.
             try {
                 auto next = config.load();
                 if(next != current) {
-                    am.reset(); audio.reset(); current=std::move(next);
-                    { std::lock_guard lock(mutex_); status_={}; }
-                    if(current) {
-                        am=std::make_unique<AmDemod>();
-                        audio=std::make_unique<AfOutput>(current->sink);
-                        rate=0;
+                    if(next && current && next->generation==current->generation && demod && audio) {
+                        // Live changes preserve the mixer, decimation and audio SRC.
+                        if((next->bandwidth!=current->bandwidth || next->ssbLowCut!=current->ssbLowCut) && rate!=0 &&
+                            rate==block->sampleRateHz && offset==block->receiveHz-block->centerHz) {
+                            if(isSsb(next->mode))demod->setSsbPassband(next->bandwidth,next->ssbLowCut);
+                            else if(next->bandwidth!=current->bandwidth)demod->setBandwidth(next->bandwidth);
+                        }
+                        if(next->ecssSideband!=current->ecssSideband) demod->setEcssSideband(next->ecssSideband);
+                        if(next->deemphasisUs!=current->deemphasisUs) demod->setFmDeemphasis(next->deemphasisUs);
+                        if(next->sinkRevision!=current->sinkRevision)
+                            audio->setSink(next->sink); // AF worker reconnects asynchronously.
+                        current=std::move(next);
+                    } else {
+                        demod.reset(); audio.reset(); current=std::move(next);
+                        { std::lock_guard lock(mutex_); status_={}; }
+                        if(current) {
+                            if(isFm(current->mode))
+                                demod=std::make_unique<FmDemod>(current->mode==DemodMode::BroadcastFmStereo,current->deemphasisUs);
+                            else if(current->mode==DemodMode::NBFM) demod=std::make_unique<NbfmDemod>();
+                            else if(isSsb(current->mode)) {demod=std::make_unique<SsbDemod>(current->mode==DemodMode::USB);demod->setSsbLowCut(current->ssbLowCut);}
+                            else if(current->mode==DemodMode::ECSS) demod=std::make_unique<EcssDemod>(current->ecssSideband);
+                            else if(current->mode==DemodMode::CW) demod=std::make_unique<CwDemod>();
+                            else demod=std::make_unique<AmDemod>();
+                            audio=std::make_unique<AfOutput>(current->sink,demod->channels(),audioFactory);
+                            rate=0;
+                        }
                     }
                 }
-                if(am && audio) {
+                if(demod && audio) {
                     const double newOffset=block->receiveHz-block->centerHz;
+                    if(rate!=0 && (block->discontinuity || expected!=block->firstSample))
+                        if(auto rec=audioRecording.load()) rec->finish("IQ discontinuity");
                     if(rate!=block->sampleRateHz || offset!=newOffset || block->discontinuity ||
                         expected!=block->firstSample) {
                         rate=block->sampleRateHz; offset=newOffset;
-                        am->configure(rate,offset,current->bandwidth);
+                        demod->configureWithSsbLowCut(rate,offset,current->bandwidth,current->ssbLowCut);
+                        afAgc.reset();
                     }
                     expected=block->firstSample+block->count;
-                    const auto samples=am->process(std::span(block->samples).first(block->count));
+                    demod->setSquelch(squelch.load());
+                    if(current->mode==DemodMode::CW)demod->setCwPitch(cwPitch.load());
+                    demod->setAudioCorrectionPpm(audio->status().correctionPpm);
+                    const auto raw=demod->process(std::span(block->samples).first(block->count));
+                    const auto agcMode=dspAgc[static_cast<std::size_t>(current->mode)].load();
+                    const auto samples=afAgc.process(raw,demod->channels(),agcMode,demod->squelchOpen());
+                    if(auto rec=audioRecording.load()) rec->enqueue(samples,demod->channels());
                     audio->enqueue(samples,volume.load());
                     const auto af=audio->status();
                     double sum=0;
                     for(float sample:samples) sum+=static_cast<double>(sample)*static_cast<double>(sample);
                     { std::lock_guard lock(mutex_);
-                      status_={af.error.empty(),af.frames,af.dropped,
-                          samples.empty()?0:std::sqrt(sum/static_cast<double>(samples.size())),af.error}; }
-                    if(!af.error.empty()) { am.reset(); audio.reset(); }
+                      status_={true,af.frames,af.dropped,
+                          samples.empty()?0:std::sqrt(sum/static_cast<double>(samples.size())),{},af.error,
+                          af.switching,current->bandwidth,current->sink,current->mode,demod->pilotLocked(),demod->squelchOpen(),demod->channelPowerDbfs(),agcMode,afAgc.gainDb(),demod->carrierLocked(),current->ecssSideband,demod->carrierOffsetHz(),demod->carrierHoldover(),af.correctionPpm,af.queuedMs,af.underruns,af.sroActive,current->deemphasisUs,demod->signalPowerDbfs(),current->ssbLowCut}; }
                 }
             } catch(const std::exception& e) {
-                am.reset(); audio.reset();
+                if(auto rec=audioRecording.load())rec->finish(std::string("Demodulation error: ")+e.what());
+                demod.reset(); audio.reset();
                 std::lock_guard lock(mutex_); status_.active=false; status_.error=e.what();
             } catch(...) {
-                am.reset(); audio.reset();
-                std::lock_guard lock(mutex_); status_.active=false; status_.error="Unknown AM error";
+                if(auto rec=audioRecording.load())rec->finish("Unknown demodulation error");
+                demod.reset(); audio.reset();
+                std::lock_guard lock(mutex_); status_.active=false; status_.error="Unknown demodulation error";
             }
             queue.releaseRead();
         }
@@ -81,16 +146,18 @@ public:
     ~IqSession() { finish(); }
     void finish() {
         if (consumer_.joinable()) { queue.finish(); consumer_.join(); }
+        spectrumWorker_.finish();
     }
 private:
     mutable std::mutex mutex_;
     DemodStatus status_;
+    SpectrumWorker spectrumWorker_;
     std::jthread consumer_;
 };
 }
 
-DeviceWorker::DeviceWorker(Callback callback)
-    : callback_(std::move(callback)), thread_([this](std::stop_token stop) { run(stop); }) {}
+DeviceWorker::DeviceWorker(Callback callback,AfSinkFactory audioFactory)
+    : callback_(std::move(callback)), audioFactory_(std::move(audioFactory)), thread_([this](std::stop_token stop) { run(stop); }) {}
 DeviceWorker::~DeviceWorker() {
     thread_.request_stop();
     ready_.notify_all();
@@ -108,21 +175,27 @@ StreamStatus DeviceWorker::streamStatus() const {
 }
 void DeviceWorker::run(std::stop_token stop) {
     std::unique_ptr<Backend> backend;
+    std::unique_ptr<Backend> physicalBackend;
+    bool replaying=false;
     std::vector<DeviceInfo> devices;
     bool opened = false;
     std::shared_ptr<const DemodConfig> demodConfig;
+    std::uint64_t demodGeneration=0;
     std::string profileId;
     std::optional<Snapshot> cachedSnapshot;
     TuningController tuning;
     std::unique_ptr<IqSession> session;
     std::unique_ptr<SigmfRecorder> recorder;
+    std::shared_ptr<AudioRecorder> audioRecorder;
     IqBlock discard;
     StreamStatus status;
     bool gap = false;
     auto started = Clock::now();
     auto lastReport = started;
+    auto lastStatus = started;
     std::uint64_t lastReceived = 0;
     auto publish = [&](Clock::time_point now = Clock::now()) {
+        lastStatus=now;
         if (session) {
             status.consumed = session->consumed.load(std::memory_order_relaxed);
             status.rms = session->rms.load(std::memory_order_relaxed);
@@ -138,18 +211,21 @@ void DeviceWorker::run(std::stop_token stop) {
             }
         }
         if (recorder) status.recording = recorder->status();
+        if (audioRecorder) status.audioRecording = audioRecorder->status();
         status.demodRequested = session && static_cast<bool>(demodConfig);
         std::lock_guard lock(statusMutex_);
         streamStatus_ = status;
     };
-    auto halt = [&] {
+    auto halt = [&](bool drain=false) {
         if (!session) return;
         const auto ended = Clock::now();
         std::exception_ptr failure;
         try { backend->stopStream(); } catch (...) { failure = std::current_exception(); }
         if (recorder) { recorder->finish(); recorder->join(); }
-        session->config.store({});
+        if(!drain) session->config.store({});
         session->finish();
+        if(audioRecorder) {audioRecorder->finish();audioRecorder->join();session->audioRecording.store({});}
+        spectrum_.store({});
         status.active = false;
         publish(ended); // Preserve final counters; do not include teardown time.
         session.reset();
@@ -165,7 +241,7 @@ void DeviceWorker::run(std::stop_token stop) {
         if (!caps.centerHz || !std::isfinite(*caps.centerHz) ||
             !caps.sampleRateHz || !std::isfinite(*caps.sampleRateHz) || *caps.sampleRateHz <= 0)
             throw std::logic_error("IQ center and a valid sample rate are required");
-        auto next = std::make_unique<IqSession>(volume_);
+        auto next = std::make_unique<IqSession>(volume_,squelch_,cwPitch_,dspAgc_,spectrum_,spectrumConfig_,audioFactory_);
         backend->startStream();
         session = std::move(next);
         session->config.store(demodConfig);
@@ -189,9 +265,19 @@ void DeviceWorker::run(std::stop_token stop) {
         if (!command) {
             try {
                 auto* slot = session->queue.tryWrite();
+                // A file has no hardware clock forcing samples to be dropped.
+                // Apply backpressure rather than skipping recorded samples.
+                if(replaying && !slot) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); continue; }
                 auto& block = slot ? *slot : discard;
                 const auto result = backend->readStream(block.samples);
                 switch (result.kind) {
+                case ReadKind::EndOfStream:
+                    if(!replaying) throw std::runtime_error("Unexpected end of RX stream");
+                    halt(true);
+                    demodConfig.reset();
+                    status.playbackEnded=true;
+                    publish();
+                    break;
                 case ReadKind::Timeout: ++status.timeouts; break;
                 case ReadKind::Empty: ++status.zeroReads; break;
                 case ReadKind::Overflow: ++status.overflows; gap = true; if (recorder) recorder->finish("Hardware overflow"); break;
@@ -214,12 +300,13 @@ void DeviceWorker::run(std::stop_token stop) {
                     if (result.endBurst) throw std::runtime_error("RX stream ended unexpectedly");
                     break;
                 }
-                if (Clock::now() - lastReport >= std::chrono::milliseconds(250)) publish();
+                if (Clock::now() - lastStatus >= std::chrono::milliseconds(75)) publish();
             } catch (...) {
                 try { throw; }
                 catch (const std::exception& e) { status.error = e.what(); }
                 catch (...) { status.error = "Unknown IQ stream error"; }
                 if (recorder) recorder->finish(status.error);
+                if (audioRecorder) audioRecorder->finish(status.error);
                 demodConfig.reset();
                 try { halt(); }
                 catch (const std::exception& e) { status.error += std::string("; stop: ") + e.what(); }
@@ -233,9 +320,13 @@ void DeviceWorker::run(std::stop_token stop) {
         bool resetTuning = false;
         bool refreshLive = false;
         bool restoreProfile = false;
+        bool appliedOffsetOnOpen=false;
+        bool offsetRetunedForDemod=false;
         std::optional<TuningPlan> pendingTune;
+        std::optional<OffsetPolicy> pendingOffsetPolicy;
+        std::shared_ptr<DemodConfig> pendingBookmarkConfig;
         try {
-            if (!backend) backend = makeBackend();
+            if (!backend && command->operation!=Operation::OpenSigmf) backend = makeBackend();
             const bool recordingBusy = recorder && recorder->status().busy();
             if (session && (command->operation == Operation::Write || command->operation == Operation::SelectChannel)) {
                 const bool live = command->operation == Operation::Write && cachedSnapshot &&
@@ -249,8 +340,24 @@ void DeviceWorker::run(std::stop_token stop) {
                 }
             }
             switch (command->operation) {
+            case Operation::OpenSigmf: {
+                if(opened) throw std::logic_error("Detach the receiver before opening SigMF");
+                auto file=makeSigmfBackend(command->value);
+                file->open(0); // Validate before replacing the hardware backend.
+                physicalBackend=std::move(backend); backend=std::move(file); replaying=true;
+                opened=true; profileId.clear(); recorder.reset(); demodConfig.reset(); status={};
+                resetTuning=true;
+                break;
+            }
+            case Operation::RestartPlayback:
+                refresh=false;
+                if(!opened||!replaying) throw std::logic_error("No SigMF receiver attached");
+                halt();
+                startIq();
+                break;
             case Operation::StartRecording:
                 refresh = false;
+                if(replaying) throw std::logic_error("Recording from SigMF playback is not supported");
                 if (!opened || !cachedSnapshot) throw std::logic_error("No open device");
                 if (recorder && recorder->status().busy()) throw std::logic_error("Recording is already active or finalizing");
                 if (command->value.empty()) throw std::logic_error("Select a recording directory");
@@ -264,19 +371,120 @@ void DeviceWorker::run(std::stop_token stop) {
                 if (recorder) recorder->finish();
                 publish();
                 break;
-            case Operation::StartDemod:
+            case Operation::StartAudioRecording:
                 refresh=false;
-                if(!session) throw std::logic_error("No active IQ stream");
-                if(!std::isfinite(command->bandwidthHz) || command->bandwidthHz<2000 || command->bandwidthHz>12000 ||
-                    !tuning.state().usableHalfWidthHz || !tuning.state().offsetHz ||
-                    std::abs(*tuning.state().offsetHz)+command->bandwidthHz/2>*tuning.state().usableHalfWidthHz)
-                    throw std::logic_error("AM passband is outside the usable IQ band");
-                setVolume(command->volume);
-                demodConfig=std::make_shared<DemodConfig>(DemodConfig{command->value,command->bandwidthHz});
-                session->config.store(demodConfig);
+                if(!session || !demodConfig || !session->demodStatus().active)throw std::logic_error("Start demodulation before recording audio");
+                if(audioRecorder && audioRecorder->status().busy())throw std::logic_error("Audio recording is already active or finalizing");
+                audioRecorder=std::make_shared<AudioRecorder>(command->value,demodConfig->mode==DemodMode::BroadcastFmStereo?2u:1u,command->audioFormat);
+                session->audioRecording.store(audioRecorder);publish();
+                break;
+            case Operation::StopAudioRecording:
+                refresh=false;
+                if(audioRecorder) {if(session)session->audioRecording.store({});audioRecorder->finish();}
+                publish();break;
+            case Operation::StartDemod:
+            case Operation::SetDemodBandwidth: {
+                refresh=false;
+                if(command->operation==Operation::SetDemodBandwidth && !demodConfig)
+                    throw std::logic_error("Demodulation is not active");
+                const bool rewind=command->operation==Operation::StartDemod && replaying && status.playbackEnded;
+                if(!session && !rewind) throw std::logic_error("No active IQ stream");
+                const auto mode=command->operation==Operation::StartDemod?command->mode:demodConfig->mode;
+                const double minimum=isFm(mode)?150000:isSsb(mode)?1500:mode==DemodMode::NBFM?8000:mode==DemodMode::CW?100:2000, maximum=isFm(mode)?250000:isSsb(mode)?4000:mode==DemodMode::NBFM?25000:mode==DemodMode::CW?1000:12000;
+                if(!std::isfinite(command->bandwidthHz) || command->bandwidthHz<minimum || command->bandwidthHz>maximum ||
+                   (isSsb(mode) && (!std::isfinite(command->ssbLowCut)||command->ssbLowCut<50||command->ssbLowCut>1000)))
+                    throw std::logic_error("Invalid demodulation passband");
+                if(mode==DemodMode::NBFM && (!cachedSnapshot->tuning.sampleRateHz || *cachedSnapshot->tuning.sampleRateHz<32000))
+                    throw std::logic_error("NBFM requires at least 32 kS/s of IQ");
+                if(mode==DemodMode::CW && (!cachedSnapshot->tuning.sampleRateHz || *cachedSnapshot->tuning.sampleRateHz<16000))
+                    throw std::logic_error("CW requires at least 16 kS/s of IQ");
+                if(isFm(mode) && (!cachedSnapshot->tuning.sampleRateHz || *cachedSnapshot->tuning.sampleRateHz<200000))
+                    throw std::logic_error("BC FM requires at least 200 kS/s of IQ");
+                if(isFm(mode) && command->operation==Operation::StartDemod && command->deemphasisUs!=50 && command->deemphasisUs!=75)
+                    throw std::logic_error("Invalid FM de-emphasis");
+                if(command->offsetMode!=OffsetMode::Off && session && tuning.state().receiveHz) {
+                    auto policyCommand=*command;
+                    if(command->operation==Operation::SetDemodBandwidth) {policyCommand.mode=demodConfig->mode;policyCommand.ecssSideband=demodConfig->ecssSideband;}
+                    const auto policy=offsetPolicy(policyCommand,{});
+                    const auto plan=tuning.plan(*tuning.state().receiveHz,false,policy);
+                    if(plan.newCenterHz) {
+                        if(recordingBusy)throw std::logic_error("Stop SigMF recording before changing the IQ center");
+                        refresh=true;halt();backend->setCenterFrequency(*plan.newCenterHz);
+                        cachedSnapshot=backend->snapshot();tuning.synchronize(cachedSnapshot->tuning);tuning.commit(plan,policy);
+                        startIq();offsetRetunedForDemod=true;
+                    }
+                }
+                {
+                    if(!tuning.state().usableHalfWidthHz || !tuning.state().offsetHz ||
+                        !passbandFits(mode,*tuning.state().offsetHz,command->bandwidthHz,*tuning.state().usableHalfWidthHz,command->ssbLowCut))
+                        throw std::logic_error("Demodulation passband is outside the usable IQ band");
+                }
+                if(command->operation==Operation::StartDemod) {
+                    if(audioRecorder && audioRecorder->status().busy() && demodConfig && command->mode!=demodConfig->mode) {
+                        if(session)session->audioRecording.store({});
+                        audioRecorder->finish();
+                    }
+                    setVolume(command->volume);
+                    demodConfig=std::make_shared<DemodConfig>(DemodConfig{command->value,command->bandwidthHz,++demodGeneration,0,command->mode,command->deemphasisUs,command->ecssSideband,command->ssbLowCut});
+                } else {
+                    auto changed=*demodConfig; changed.bandwidth=command->bandwidthHz;changed.ssbLowCut=command->ssbLowCut;
+                    demodConfig=std::make_shared<DemodConfig>(std::move(changed));
+                }
+                if(rewind) { try { startIq(); } catch(...) { demodConfig.reset(); throw; } }
+                else session->config.store(demodConfig);
+                break;
+            }
+            case Operation::SetEcssSideband:
+                refresh=false;
+                if(!session || !demodConfig || demodConfig->mode!=DemodMode::ECSS)
+                    throw std::logic_error("ECSS demodulation is not active");
+                {
+                    const auto side=static_cast<int>(command->ecssSideband);
+                    if(side<0 || side>2)throw std::logic_error("Invalid ECSS sideband");
+                    if(command->offsetMode!=OffsetMode::Off && tuning.state().receiveHz) {
+                        auto policyCommand=*command;policyCommand.mode=demodConfig->mode;policyCommand.bandwidthHz=demodConfig->bandwidth;
+                        const auto policy=offsetPolicy(policyCommand,{});
+                        const auto plan=tuning.plan(*tuning.state().receiveHz,false,policy);
+                        if(plan.newCenterHz) {
+                            if(recordingBusy)throw std::logic_error("Stop SigMF recording before changing the IQ center");
+                            refresh=true;halt();backend->setCenterFrequency(*plan.newCenterHz);
+                            cachedSnapshot=backend->snapshot();tuning.synchronize(cachedSnapshot->tuning);tuning.commit(plan,policy);
+                            startIq();offsetRetunedForDemod=true;
+                        }
+                    }
+                    auto changed=*demodConfig;
+                    changed.ecssSideband=command->ecssSideband;
+                    demodConfig=std::make_shared<DemodConfig>(std::move(changed));
+                    session->config.store(demodConfig);
+                }
+                break;
+            case Operation::SetFmDeemphasis:
+                refresh=false;
+                if(!session || !demodConfig || !isFm(demodConfig->mode))
+                    throw std::logic_error("BC FM demodulation is not active");
+                if(command->deemphasisUs!=50 && command->deemphasisUs!=75)
+                    throw std::logic_error("Invalid FM de-emphasis");
+                {
+                    auto changed=*demodConfig;
+                    changed.deemphasisUs=command->deemphasisUs;
+                    // Same generation: apply coefficients in the DSP thread
+                    // without rebuilding the demodulator or reopening AF.
+                    demodConfig=std::make_shared<DemodConfig>(std::move(changed));
+                    session->config.store(demodConfig);
+                }
+                break;
+            case Operation::SetAfSink:
+                refresh=false;
+                if(!session || !demodConfig) throw std::logic_error("Demodulation is not active");
+                {
+                    auto changed=*demodConfig; changed.sink=command->value; ++changed.sinkRevision;
+                    demodConfig=std::make_shared<DemodConfig>(std::move(changed));
+                    session->config.store(demodConfig);
+                }
                 break;
             case Operation::StopDemod:
                 refresh=false; demodConfig.reset();
+                if(audioRecorder) {if(session)session->audioRecording.store({});audioRecorder->finish();}
                 if(session) session->config.store({});
                 break;
             case Operation::Scan:
@@ -311,6 +519,11 @@ void DeviceWorker::run(std::stop_token stop) {
             case Operation::Write:
                 if (!opened) throw std::logic_error("No open device");
                 backend->write(command->id, command->value);
+                if(command->id=="agc" && (command->value=="false" || command->value=="0") && cachedSnapshot) {
+                    backend->refreshLiveSettings(*cachedSnapshot);
+                    const bool automatic=std::any_of(cachedSnapshot->settings.begin(),cachedSnapshot->settings.end(),[](const Setting& s){return s.id=="agc" && (s.value=="true"||s.value=="1");});
+                    if(!automatic) restoreManualGain(*backend,*cachedSnapshot,profileId);
+                }
                 break;
             case Operation::Tune:
             case Operation::CenterOnReceive: {
@@ -320,11 +533,29 @@ void DeviceWorker::run(std::stop_token stop) {
                 const bool forceCenter = command->operation == Operation::CenterOnReceive;
                 if (forceCenter && !tuning.state().receiveHz) throw std::logic_error("No receive frequency is known");
                 const double target = forceCenter ? *tuning.state().receiveHz : command->receiveHz;
-                auto plan = tuning.plan(target, forceCenter);
-                if(demodConfig && !plan.newCenterHz && tuning.state().centerHz && tuning.state().usableHalfWidthHz &&
-                    std::abs(target-*tuning.state().centerHz)+demodConfig->bandwidth/2>*tuning.state().usableHalfWidthHz) {
-                    plan=tuning.plan(target,true);
-                    if(!plan.newCenterHz) throw std::logic_error("AM passband is outside the usable IQ band");
+                const auto policy=offsetPolicy(*command,command->bookmarkTune?nullptr:demodConfig);
+                auto plan = tuning.plan(target, forceCenter,policy);
+                const auto mode=command->bookmarkTune?command->mode:demodConfig?demodConfig->mode:command->mode;
+                const auto width=command->bookmarkTune?command->bandwidthHz:demodConfig?demodConfig->bandwidth:command->bandwidthHz;
+                const auto low=command->bookmarkTune?command->ssbLowCut:demodConfig?demodConfig->ssbLowCut:command->ssbLowCut;
+                if((demodConfig || command->bookmarkTune) && !plan.newCenterHz && tuning.state().centerHz && tuning.state().usableHalfWidthHz &&
+                    !passbandFits(mode,target-*tuning.state().centerHz,width,*tuning.state().usableHalfWidthHz,low)) {
+                    plan=tuning.plan(target,true,policy);
+                    if(!plan.newCenterHz) throw std::logic_error("Demodulation passband is outside the usable IQ band");
+                }
+                if(command->bookmarkTune && tuning.state().usableHalfWidthHz) {
+                    const auto center=plan.newCenterHz?plan.newCenterHz:tuning.state().centerHz;
+                    if(!center || !passbandFits(mode,target-*center,width,*tuning.state().usableHalfWidthHz,low))
+                        throw std::logic_error("Demodulation passband is outside the usable IQ band");
+                    const auto rate=cachedSnapshot->tuning.sampleRateHz.value_or(0);
+                    if((isFm(mode) && rate<200000)||(mode==DemodMode::NBFM && rate<32000)||(mode==DemodMode::CW && rate<16000))
+                        throw std::logic_error("Sample rate is too low for the bookmark demodulation mode");
+                    if(demodConfig) {
+                        pendingBookmarkConfig=std::make_shared<DemodConfig>(*demodConfig);
+                        pendingBookmarkConfig->mode=mode;pendingBookmarkConfig->bandwidth=width;pendingBookmarkConfig->ssbLowCut=low;
+                        pendingBookmarkConfig->ecssSideband=command->ecssSideband;pendingBookmarkConfig->deemphasisUs=command->deemphasisUs;
+                        pendingBookmarkConfig->generation=++demodGeneration;
+                    }
                 }
                 if (plan.newCenterHz) {
                     if(recordingBusy) throw std::logic_error("Stop SigMF recording before changing the IQ center");
@@ -332,15 +563,16 @@ void DeviceWorker::run(std::stop_token stop) {
                     halt(); // Always re-query even if a driver setter fails.
                     backend->setCenterFrequency(*plan.newCenterHz);
                     pendingTune = plan;
-                } else tuning.commit(plan);
+                    pendingOffsetPolicy=policy;
+                } else tuning.commit(plan,policy);
                 break;
             }
             }
         } catch (const std::exception& e) { reply.error = e.what(); }
         catch (...) { reply.error = "Unknown device error"; }
         if (refreshLive) {
-            // Even if the setter failed after partially changing hardware, try
-            // to read back the actual gain. Do not tear down a working stream.
+            // Read back all known settings, including dependent values.
+            const auto previousGeometry=cachedSnapshot->tuning;
             try { backend->refreshLiveSettings(*cachedSnapshot); }
             catch (const std::exception& e) {
                 if (!reply.error.empty()) reply.error += "\n";
@@ -348,6 +580,19 @@ void DeviceWorker::run(std::stop_token stop) {
             } catch (...) {
                 if (!reply.error.empty()) reply.error += "\n";
                 reply.error += "Unable to read back live receiver settings";
+            }
+            const auto& actual=cachedSnapshot->tuning;
+            if(actual.centerHz!=previousGeometry.centerHz || actual.sampleRateHz!=previousGeometry.sampleRateHz ||
+               actual.bandwidthHz!=previousGeometry.bandwidthHz) {
+                const std::string reason="A live setting unexpectedly changed IQ geometry; stream restarted";
+                if(!reply.error.empty()) reply.error+="\n";
+                reply.error+=reason;
+                if(recorder && recorder->status().busy()) recorder->finish(reason);
+                try { halt(); }
+                catch(const std::exception& e) { reply.error+="\n"+std::string(e.what()); }
+                catch(...) { reply.error+="\nUnable to stop IQ stream"; }
+                refresh=true;
+                demodConfig.reset();
             }
         }
         reply.devices = devices;
@@ -372,6 +617,24 @@ void DeviceWorker::run(std::stop_token stop) {
                     cachedSnapshot->warnings.insert(cachedSnapshot->warnings.end(), warnings.begin(), warnings.end());
                 }
                 tuning.synchronize(cachedSnapshot->tuning, resetTuning);
+                if(restoreProfile && command->operation==Operation::Open && command->offsetMode!=OffsetMode::Off && tuning.state().receiveHz) {
+                    try {
+                        const auto target=savedReceiveFrequency(profileId,cachedSnapshot->channel).value_or(*tuning.state().receiveHz);
+                        const auto initial=tuning.plan(target,true,offsetPolicy(*command,demodConfig));
+                        if(initial.newCenterHz) {
+                            backend->setCenterFrequency(*initial.newCenterHz);
+                            auto warnings=std::move(cachedSnapshot->warnings);cachedSnapshot=backend->snapshot();
+                            cachedSnapshot->warnings.insert(cachedSnapshot->warnings.end(),warnings.begin(),warnings.end());
+                            tuning.synchronize(cachedSnapshot->tuning);tuning.commit(initial,offsetPolicy(*command,demodConfig));
+                        } else tuning.commit(initial,offsetPolicy(*command,demodConfig));
+                        appliedOffsetOnOpen=true;
+                    } catch(const std::exception& e) {
+                        const auto warning=std::string("IQ offset not applied: ")+e.what();
+                        auto warnings=std::move(cachedSnapshot->warnings);cachedSnapshot=backend->snapshot();
+                        cachedSnapshot->warnings.insert(cachedSnapshot->warnings.end(),warnings.begin(),warnings.end());
+                        cachedSnapshot->warnings.push_back(warning);tuning.synchronize(cachedSnapshot->tuning);
+                    }
+                }
             } catch (const std::exception& e) {
                 if (!reply.error.empty()) reply.error += "\n";
                 reply.error += e.what();
@@ -383,9 +646,17 @@ void DeviceWorker::run(std::stop_token stop) {
                 try { backend->close(); } catch (...) {}
             }
             if (opened && pendingTune && reply.error.empty()) {
-                try { tuning.commit(*pendingTune); }
+                try { tuning.commit(*pendingTune,pendingOffsetPolicy.value_or(OffsetPolicy{})); }
                 catch (const std::exception& e) { reply.error = e.what(); }
             }
+        }
+        if(opened && reply.error.empty() && pendingBookmarkConfig) {
+            if(audioRecorder && audioRecorder->status().busy() && demodConfig && pendingBookmarkConfig->mode!=demodConfig->mode) {
+                if(session)session->audioRecording.store({});
+                audioRecorder->finish();
+            }
+            demodConfig=std::move(pendingBookmarkConfig);
+            if(session)session->config.store(demodConfig);
         }
         if (opened && !session && refresh) {
             try { startIq(); }
@@ -397,12 +668,21 @@ void DeviceWorker::run(std::stop_token stop) {
         }
         if (opened) {
             reply.profileId = profileId;
-            reply.saveProfile = cachedSnapshot && reply.error.empty() &&
-                (command->operation == Operation::Write || command->operation == Operation::Tune ||
+            reply.saveProfile = !replaying && cachedSnapshot && reply.error.empty() &&
+                (appliedOffsetOnOpen || offsetRetunedForDemod || command->operation == Operation::Write || command->operation == Operation::Tune ||
                  command->operation == Operation::CenterOnReceive || command->operation == Operation::SelectChannel);
+            if(demodConfig) {
+                reply.demodMode=demodConfig->mode;
+                reply.demodBandwidthHz=demodConfig->bandwidth;
+                if(isSsb(demodConfig->mode))reply.ssbLowCut=demodConfig->ssbLowCut;
+                if(demodConfig->mode==DemodMode::ECSS)reply.ecssSideband=demodConfig->ecssSideband;
+                reply.afSink=demodConfig->sink;
+                if(isFm(demodConfig->mode)) reply.fmDeemphasisUs=demodConfig->deemphasisUs;
+            }
             reply.device = cachedSnapshot;
             reply.tuning = tuning.state();
         } else {
+            if(replaying) { backend=std::move(physicalBackend); replaying=false; status.playbackEnded=false; }
             cachedSnapshot.reset();
             tuning.synchronize({}, true);
         }

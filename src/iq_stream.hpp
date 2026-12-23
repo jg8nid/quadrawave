@@ -14,7 +14,7 @@ using IqSample = std::complex<float>;
 inline constexpr std::size_t iqBlockSize = 8192;
 inline constexpr std::size_t iqQueueSize = 32;
 
-enum class ReadKind { Samples, Timeout, Empty, Overflow, Corruption };
+enum class ReadKind { Samples, Timeout, Empty, Overflow, Corruption, EndOfStream };
 struct ReadResult {
     ReadKind kind = ReadKind::Timeout;
     std::size_t count = 0;
@@ -72,11 +72,47 @@ struct RecordingStatus {
         return phase == RecordingPhase::Recording || phase == RecordingPhase::Finalizing;
     }
 };
+enum class DemodMode { AM, BroadcastFmMono, BroadcastFmStereo, USB, LSB, NBFM, ECSS, CW };
+enum class EcssSideband { Both, Upper, Lower };
+enum class DspAgcMode { Off, Fast, Slow };
+inline constexpr std::size_t demodModeCount=8;
+inline constexpr DspAgcMode defaultDspAgc(DemodMode mode) {
+    return mode==DemodMode::AM || mode==DemodMode::USB || mode==DemodMode::LSB || mode==DemodMode::ECSS || mode==DemodMode::CW
+        ? DspAgcMode::Slow : DspAgcMode::Off;
+}
+using DspAgcSettings=std::array<std::atomic<DspAgcMode>,demodModeCount>;
+inline bool isSsb(DemodMode mode) { return mode==DemodMode::USB || mode==DemodMode::LSB; }
+inline constexpr double ssbLowCutHz=300;
+inline bool passbandFits(DemodMode mode, double offset, double bandwidth, double halfWidth,double lowCut=ssbLowCutHz) {
+    if(mode==DemodMode::USB) return offset+lowCut>=-halfWidth && offset+lowCut+bandwidth<=halfWidth;
+    if(mode==DemodMode::LSB) return offset-lowCut-bandwidth>=-halfWidth && offset-lowCut<=halfWidth;
+    return std::abs(offset)+bandwidth/2+(mode==DemodMode::ECSS?300:0)<=halfWidth;
+}
+inline bool isFm(DemodMode mode) { return mode==DemodMode::BroadcastFmMono || mode==DemodMode::BroadcastFmStereo; }
 struct DemodStatus {
     bool active = false;
     std::uint64_t frames = 0, dropped = 0;
     double rms = 0;
-    std::string error;
+    std::string error, audioError;
+    bool audioSwitching=false;
+    double bandwidthHz=0;
+    std::string sink;
+    DemodMode mode=DemodMode::AM;
+    bool pilotLocked=false;
+    bool squelchOpen=true;
+    double channelPowerDbfs=-120;
+    DspAgcMode dspAgcMode=DspAgcMode::Off;
+    double dspAgcGainDb=0;
+    bool carrierLocked=false;
+    EcssSideband ecssSideband=EcssSideband::Both;
+    double carrierOffsetHz=0;
+    bool carrierHoldover=false;
+    double sroPpm=0, afQueueMs=0;
+    std::uint64_t afUnderruns=0;
+    bool sroActive=false;
+    double fmDeemphasisUs=50;
+    std::optional<double> signalPowerDbfs;
+    double ssbLowCut=ssbLowCutHz;
 };
 struct StreamStatus {
     bool active = false;
@@ -87,7 +123,9 @@ struct StreamStatus {
     double rms = 0;
     std::string error;
     RecordingStatus recording;
+    RecordingStatus audioRecording;
     DemodStatus demod;
     bool demodRequested = false;
+    bool playbackEnded = false;
 };
 }

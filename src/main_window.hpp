@@ -1,22 +1,37 @@
 #pragma once
 #include "device_worker.hpp"
+#include "rig_control.hpp"
+#include "band_plan.hpp"
+#include "bookmarks.hpp"
+#include "data_transfer.hpp"
 #include <QMainWindow>
 #include <memory>
 
 class QComboBox;
+class QAction;
 class QDockWidget;
 class QPushButton;
 class QLabel;
 class QLineEdit;
 class QScrollArea;
 class QSlider;
+class QSpinBox;
+class QButtonGroup;
+class QFormLayout;
+class QTreeWidget;
+class QGroupBox;
 
 namespace qw {
+class FrequencyEdit;
+class SpectrumWidget;
+class SMeterWidget;
 class MainWindow final : public QMainWindow {
     Q_OBJECT
 public:
     MainWindow();
     ~MainWindow() override;
+signals:
+    void restartRequested();
 private:
     void send(Command command);
     void receive(Reply reply);
@@ -24,10 +39,48 @@ private:
     void refreshControls();
     void renderTuning(const std::optional<TuningState>& state);
     void submitTuning();
+    void submitDemod();
+    Command demodCommand(DemodMode mode,double bandwidth) const;
+    void setConfiguredMode(DemodMode mode);
+    void selectDemod(DemodMode mode,int bandwidth);
+    std::optional<RigResponse> rigRequest(const RigRequest& request);
     void renderStreamStatus();
+    void updateSpectrumPassband(const DemodStatus* applied=nullptr);
+    void syncSsbCutControls();
+    void updateSsbCutWidth(int width);
     void setupLanguageMenu();
     void refreshAudioSinks();
+    void rebuildBandCombo();
+    void syncActiveBand();
+    void qsyBand(const QString& id);
+    void applyBandMode(const BandPlan& band);
+    void applyBandView();
+    void addCurrentBookmark();
+    void manageBookmarks();
+    void recallBookmark(const Bookmark& bookmark);
+    void applyBookmarkSettings(const Bookmark& bookmark);
+    void refreshBookmarkList();
+    void editBookmark(int index);
+    void deleteBookmark(int index);
+    void exportData(TransferKind kind);
+    void importData(TransferKind kind);
+    void saveCurrentSettings();
+    std::optional<QMap<QString,QVariant>> importedSettings_;
+    QTreeWidget* bookmarkList_=nullptr;
+    QPushButton* editBookmarkButton_=nullptr;
+    QGroupBox* bookmarkPanel_=nullptr;
+    std::optional<Bookmark> pendingBookmarkTune_;
+    QAction *addBookmarkAction_=nullptr,*manageBookmarksAction_=nullptr;
+    BandPlans bands_;
+    QString activeBandId_;
+    QString explicitBandId_;
+    std::optional<BandPlan> pendingBandQsy_;
+    QComboBox* bandCombo_=nullptr;
+    QPushButton* editBands_=nullptr;
     QDockWidget* deviceDock_ = nullptr;
+    QAction* openSigmf_=nullptr;
+    QAction* restartSigmf_=nullptr;
+    QAction* closeSigmf_=nullptr;
     QComboBox* devices_ = nullptr;
     QPushButton* scan_ = nullptr;
     QPushButton* open_ = nullptr;
@@ -37,19 +90,50 @@ private:
     QLabel* mainError_ = nullptr;
     QScrollArea* scroll_ = nullptr;
     std::vector<QWidget*> stoppedOnlyControls_;
-    QLineEdit* receiveFrequency_ = nullptr;
+    FrequencyEdit* receiveFrequency_ = nullptr;
+    QPushButton *bandStepDown_=nullptr,*bandStepUp_=nullptr;
+    SpectrumWidget* spectrumWidget_ = nullptr;
+    SMeterWidget* sMeter_=nullptr;
+    QAction* setS9_=nullptr;
+    QAction* clearS9_=nullptr;
+    std::uint64_t meterReferenceRevision_=0;
     QPushButton* tune_ = nullptr;
     QPushButton* centerOnReceive_ = nullptr;
+    QComboBox* iqOffsetMode_=nullptr;
+    QSpinBox* iqOffsetFixed_=nullptr;
     QLabel* centerFrequency_ = nullptr;
     QLabel* offset_ = nullptr;
     QLabel* tuningDetails_ = nullptr;
     std::optional<TuningState> tuningState_;
+    std::optional<Snapshot> deviceSnapshot_;
+    RigControl* rigControl_=nullptr;
     QComboBox* audioSink_ = nullptr;
     QComboBox* amBandwidth_ = nullptr;
+    QButtonGroup* modeButtons_=nullptr;
+    QComboBox* wfmVariant_=nullptr;
+    QComboBox* ssbVariant_=nullptr;
+    QSpinBox* ssbLowCut_=nullptr;
+    QSpinBox* ssbHighCut_=nullptr;
+    QSpinBox* cwBandwidth_=nullptr;
+    QSpinBox* cwPitch_=nullptr;
+    QFormLayout* demodLayout_=nullptr;
+    QWidget* squelchRow_=nullptr;
+    QLabel* demodSummary_=nullptr;
+    QLabel* streamSummary_=nullptr;
+    QString attachedProfileId_;
+    QString autoAttachId_;
+    QComboBox* fmDeemphasis_ = nullptr;
+    QComboBox* ecssSideband_ = nullptr;
+    QLabel* bandwidthLabel_ = nullptr;
+    int lastAmBandwidth_=6000, lastFmBandwidth_=200000, lastSsbBandwidth_=2400, lastNbfmBandwidth_=12500, lastEcssBandwidth_=6000;
+    int lastCwBandwidth_=500;
+    DemodMode configuredMode_=DemodMode::AM;
     QPushButton* scanAudio_ = nullptr;
     QPushButton* startDemod_ = nullptr;
     QPushButton* stopDemod_ = nullptr;
+    QComboBox* dspAgc_ = nullptr;
     QSlider* volume_ = nullptr;
+    QSlider* squelch_ = nullptr;
     QLabel* demodStatus_ = nullptr;
     bool demodRunning_ = false;
 
@@ -60,9 +144,15 @@ private:
     QLabel* recordingStatusLabel_ = nullptr;
     QString recordingDirectory_;
     RecordingPhase recordingPhase_ = RecordingPhase::Idle;
+    QPushButton *chooseAudioRecordingDir_=nullptr,*startAudioRecording_=nullptr,*stopAudioRecording_=nullptr;
+    QLabel *audioRecordingDirLabel_=nullptr,*audioRecordingStatusLabel_=nullptr;
+    QComboBox* audioRecordingFormat_=nullptr;
+    QString audioRecordingDirectory_;
+    RecordingPhase audioRecordingPhase_=RecordingPhase::Idle;
     QLabel* iqStatus_ = nullptr;
     QLabel* iqCounters_ = nullptr;
     bool streaming_ = false;
+    bool playbackEnded_ = false;
     bool busy_ = false;
     bool opened_ = false;
     std::unique_ptr<DeviceWorker> worker_;

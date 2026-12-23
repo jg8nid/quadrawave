@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/icons">
+        <file>quadrawave.png</file>
+    </qresource>
+</RCC>

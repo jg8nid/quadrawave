@@ -1,2 +1,11 @@
 /build/
 *.qm
+
+/temp/
+
+# Local audio and IQ recordings
+*.wav
+*.sigmf-data
+*.sigmf-meta
+*.sigmf-data.part
+*.sifmf-meta

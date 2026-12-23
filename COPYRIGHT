@@ -1,0 +1,12 @@
+Quadrawave
+
+Copyright (C) 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+
+Quadrawave is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. See LICENSE for the complete license text.
+
+Third-party components retain their own copyright notices and licenses.
+The bundled PocketFFT notices are in third_party/pocketfft/LICENSE.md and
+third_party/pocketfft/NOTICE.txt.

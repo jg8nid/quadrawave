@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Quadrawave</title>
+  <desc>A magnifying glass containing two radio waveforms.</desc>
+  <rect x="4" y="4" width="248" height="248" rx="49" fill="#10232f" stroke="#305267" stroke-width="4"/>
+  <path d="M 182 179 L 227 224" fill="none" stroke="#4fcbb9" stroke-width="17" stroke-linecap="round"/>
+  <circle cx="128" cy="122" r="86" fill="none" stroke="#4fcbb9" stroke-width="13"/>
+  <path d="M 65 121 C 77 134, 83 148, 96 148 C 115 148, 139 96, 158 96 C 171 96, 181 110, 191 122" fill="none" stroke="#d2f7f5" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 65 148 C 84 148, 107 96, 127 96 C 148 96, 171 148, 191 148" fill="none" stroke="#ffc45c" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

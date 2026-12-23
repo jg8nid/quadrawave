@@ -1,4 +1,5 @@
 #include "device_backend.hpp"
+#include "device_setting_policy.hpp"
 #include <algorithm>
 #include <cmath>
 #include <chrono>
@@ -10,6 +11,7 @@ namespace qw {
 namespace {
 class SimulatedBackend final : public Backend {
     bool opened_ = false;
+    DeviceSettingPolicy settingPolicy_;
     std::size_t channel_ = 0;
     double centerHz_ = 100e6;
     bool fixed_ = false;
@@ -23,12 +25,15 @@ public:
     void open(std::size_t index) override {
         if (index > 1) throw std::out_of_range("Invalid simulated device");
         opened_ = true; amplitude_ = 0.5; channel_ = 0; fixed_ = index == 1; centerHz_ = fixed_ ? 10e6 : 100e6;
+        settingPolicy_=DeviceSettingPolicy::load(DeviceSettingPolicy::defaultPath());
         settings_ = {
-            {"rate", "Sample rate", "Example discrete options", "S/s", "1000000", SettingType::Choice, {{"1000000", "1000000"}, {"2000000", "2000000"}}, {}, "Receiver", Presentation::SampleRate},
+            {"rate", "Sample rate", "Example discrete options", "S/s", "1000000", SettingType::Choice, {{"250000", "250000"}, {"1000000", "1000000"}, {"2000000", "2000000"}}, {}, "Receiver", Presentation::SampleRate},
             {"wideRate", "Variable sample rate", "Example presets and custom values", "S/s", "1250000", SettingType::Real, {{"1000000", "1000000"}, {"2000000", "2000000"}}, {{1000000, 3000000, 0}}, "Receiver", Presentation::SampleRate},
             {"agc", "Automatic gain", "Simulated switch", "", "false", SettingType::Boolean, {}, {}, "Gain", Presentation::Automatic, ChangePolicy::Live},
             {"gain", "Overall gain", "Example specified step", "dB", "5", SettingType::Real, {}, {{-2, 20, 0.5}}, "Gain", Presentation::Gain, ChangePolicy::Live},
             {"gain:tuner", "Tuner gain", "Example unreported step", "dB", "0", SettingType::Real, {}, {{0, 49.6, 0}}, "Gain", Presentation::Gain, ChangePolicy::Live},
+            {"device:digital_agc", "Digital AGC", "Simulated RTL-SDR digital gain switch", "", "false", SettingType::Boolean, {}, {}, "Device-specific settings",
+                Presentation::Automatic, settingPolicy_.changePolicy("RTLSDR", "digital_agc", false, SettingType::Boolean)},
             {"device:example", "Example switch", "Simulated setting only", "", "false", SettingType::Boolean, {}, {}, "Device-specific settings"},
             {"device:label", "Example text", "Simulated setting only", "", "Demo", SettingType::String, {}, {}, "Device-specific settings"}
         };
@@ -71,7 +76,7 @@ public:
     }
     void refreshLiveSettings(Snapshot& snapshot) override {
         for (auto& setting : snapshot.settings)
-            if (setting.changePolicy == ChangePolicy::Live) {
+            {
                 const auto found = std::find_if(settings_.begin(), settings_.end(), [&setting](const Setting& s) { return s.id == setting.id; });
                 if (found != settings_.end()) setting.value = found->value;
             }
@@ -87,6 +92,13 @@ public:
             if (consumed != value.size() || !std::isfinite(n) || (!found->ranges.empty() && std::none_of(found->ranges.begin(), found->ranges.end(), [n](const Range& r) { return n >= r.minimum && n <= r.maximum; }))) throw std::invalid_argument("Invalid numeric setting");
         }
         found->value = value;
+        // Model a driver setting whose value changes as a side effect of AGC.
+        if (id == "agc")
+            for(auto& setting:settings_) {
+                if(setting.id=="device:label") setting.value=value=="true"?"Automatic":"Manual";
+                if(value=="true" && setting.id=="gain") setting.value="-2";
+                if(value=="true" && setting.id=="gain:tuner") setting.value="7";
+            }
         if (id == "gain") amplitude_ = 0.5 * std::pow(10.0, (std::stod(value) - 5.0) / 20.0);
     }
 };

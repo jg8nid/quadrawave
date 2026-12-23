@@ -1,4 +1,7 @@
 #include "device_backend.hpp"
+#include "device_setting_policy.hpp"
+#include "device_display_name.hpp"
+#include "soapy_stream_setup.hpp"
 #include <SoapySDR/Device.hpp>
 #include <SoapySDR/Constants.h>
 #include <SoapySDR/Formats.h>
@@ -38,12 +41,7 @@ std::vector<Choice> choices(const std::vector<std::string>& source) {
     for (const auto& s : source) out.push_back({s, s});
     return out;
 }
-std::string label(const SoapySDR::Kwargs& args) {
-    if (const auto it = args.find("label"); it != args.end() && !it->second.empty()) return it->second;
-    std::string result;
-    for (const auto& [key, value] : args) { if (!result.empty()) result += ", "; result += key + "=" + value; }
-    return result.empty() ? "Unnamed device" : result;
-}
+
 struct Deleter {
     void operator()(SoapySDR::Device* device) const noexcept {
         try { if (device) SoapySDR::Device::unmake(device); } catch (...) {}
@@ -56,7 +54,8 @@ class SoapyBackend final : public Backend {
     SoapySDR::Stream* stream_ = nullptr;
     std::size_t mtu_ = 0;
     bool streamFaulted_ = false;
-    std::string name_;
+    std::string name_, driverKey_;
+    DeviceSettingPolicy settingPolicy_;
     std::size_t channel_ = 0;
     std::map<std::string, std::pair<Setting, Writer>> writers_;
 
@@ -131,6 +130,7 @@ class SoapyBackend final : public Backend {
             if (arg.range.minimum() != 0 || arg.range.maximum() != 0)
                 s.ranges = {{arg.range.minimum(), arg.range.maximum(), arg.range.step()}};
         }
+        s.changePolicy = settingPolicy_.changePolicy(driverKey_,key,channelScoped,s.type);
         add(out, std::move(s), [this, ch, key, channelScoped](const std::string& v) {
             if (channelScoped) device_->writeSetting(SOAPY_SDR_RX, ch, key, v);
             else device_->writeSetting(key, v);
@@ -146,7 +146,7 @@ public:
             const auto serial = args.find("serial");
             if (driver != args.end() && serial != args.end() && !serial->second.empty())
                 id = driver->second + ":" + serial->second;
-            out.push_back({label(args), std::move(id)});
+            out.push_back({deviceDisplayName(args), std::move(id)});
         }
         // Some dongles ship with the same serial. Don't apply a profile to
         // indistinguishable devices discovered together.
@@ -157,10 +157,18 @@ public:
     }
     void open(std::size_t index) override {
         const auto& args = discovered_.at(index);
-        auto name = label(args);
+        auto name = deviceDisplayName(args);
         std::unique_ptr<SoapySDR::Device, Deleter> next(SoapySDR::Device::make(args));
         if (!next) throw std::runtime_error("SoapySDR could not open this device");
         if (next->getNumChannels(SOAPY_SDR_RX) == 0) throw std::runtime_error("This device has no RX channels");
+        // Read external policies only before streaming. Identification failure
+        // must not prevent ordinary receiver use; unknown drivers stay locked.
+        driverKey_.clear();
+        try { driverKey_=next->getDriverKey(); } catch (...) {}
+        if(driverKey_.empty()) {
+            if(auto it=args.find("driver");it!=args.end()) driverKey_=it->second;
+        }
+        settingPolicy_=DeviceSettingPolicy::load(DeviceSettingPolicy::defaultPath());
         name_ = std::move(name); channel_ = 0; device_ = std::move(next); streamFaulted_ = false;
     }
     ~SoapyBackend() override { try { stopStream(); } catch (...) {} }
@@ -172,7 +180,7 @@ public:
     void startStream() override {
         if (!device_ || stream_) throw std::logic_error("Cannot start RX stream");
         if (streamFaulted_) throw std::logic_error("Previous stream cleanup failed; close and reopen the receiver");
-        auto* next = device_->setupStream(SOAPY_SDR_RX, SOAPY_SDR_CF32, {channel_});
+        auto* next = setupRxStream(*device_,channel_);
         if (!next) throw std::runtime_error("SoapySDR setupStream returned no stream");
         try {
             mtu_ = device_->getStreamMTU(next);
@@ -282,6 +290,7 @@ public:
                 addNumeric(out, "gain:" + name, name, "dB", "Gain", ranges({r}), device_->getGain(rx, ch, name), [this, ch, name](double v) { device_->setGain(rx, ch, name, v); }, Presentation::Gain);
             });
         });
+        if(!settingPolicy_.warning().empty()) out.warnings.push_back(settingPolicy_.warning());
         query(out, "Device settings", [&] {
             for (const auto& arg : device_->getSettingInfo()) query(out, arg.key, [&] { addArg(out, arg, false); });
         });
@@ -298,14 +307,18 @@ public:
     void refreshLiveSettings(Snapshot& snapshot) override {
         if (!device_) throw std::logic_error("No open device");
         // A change of one gain stage can affect the overall gain and vice versa.
-        // Avoid probing unrelated device settings while the RX stream is active.
+        // Re-read all previously discovered values; do not re-enumerate capabilities during streaming.
         std::string errors;
         for (auto& setting : snapshot.settings) {
-            if (setting.changePolicy != ChangePolicy::Live) continue;
             try {
-                if (setting.id == "agc") setting.value = device_->getGainMode(SOAPY_SDR_RX, channel_) ? "true" : "false";
+                if (setting.id == "sampleRate") setting.value = number(device_->getSampleRate(SOAPY_SDR_RX, channel_));
+                else if (setting.id == "bandwidth") setting.value = number(device_->getBandwidth(SOAPY_SDR_RX, channel_));
+                else if (setting.id == "antenna") setting.value = device_->getAntenna(SOAPY_SDR_RX, channel_);
+                else if (setting.id == "agc") setting.value = device_->getGainMode(SOAPY_SDR_RX, channel_) ? "true" : "false";
                 else if (setting.id == "gain") setting.value = number(device_->getGain(SOAPY_SDR_RX, channel_));
                 else if (setting.id.starts_with("gain:")) setting.value = number(device_->getGain(SOAPY_SDR_RX, channel_, setting.id.substr(5)));
+                else if (setting.id.starts_with("device:")) setting.value = device_->readSetting(setting.id.substr(7));
+                else if (setting.id.starts_with("channel:")) setting.value = device_->readSetting(SOAPY_SDR_RX, channel_, setting.id.substr(8));
             } catch (const std::exception& e) {
                 if (!errors.empty()) errors += "; ";
                 errors += setting.label + ": " + e.what();
@@ -314,7 +327,22 @@ public:
                 errors += setting.label + ": unknown error";
             }
         }
-        if (!errors.empty()) throw std::runtime_error("Live gain read-back failed (last known values shown): " + errors);
+        // Verify geometry independently of the presence of writable widgets.
+        auto readGeometry = [&](const char* name, auto getter, auto& destination) {
+            try { destination = getter(); }
+            catch (const std::exception& e) {
+                if (!errors.empty()) errors += "; ";
+                errors += std::string(name) + ": " + e.what();
+            } catch (...) {
+                if (!errors.empty()) errors += "; ";
+                errors += std::string(name) + ": unknown error";
+            }
+        };
+        readGeometry("IQ center", [&]{ return device_->getFrequency(SOAPY_SDR_RX, channel_); }, snapshot.tuning.centerHz);
+        readGeometry("Sample rate", [&]{ return device_->getSampleRate(SOAPY_SDR_RX, channel_); }, snapshot.tuning.sampleRateHz);
+        if(snapshot.tuning.bandwidthHz)
+            readGeometry("Bandwidth", [&]{ return device_->getBandwidth(SOAPY_SDR_RX, channel_); }, snapshot.tuning.bandwidthHz);
+        if (!errors.empty()) throw std::runtime_error("Live setting read-back failed (last known values shown): " + errors);
     }
     void write(const std::string& id, const std::string& value) override {
         const auto& [setting, writer] = writers_.at(id);

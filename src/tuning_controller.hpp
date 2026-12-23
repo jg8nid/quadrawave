@@ -20,13 +20,20 @@ struct TuningPlan {
     double receiveHz;
     std::optional<double> newCenterHz; // Absent means no hardware operation.
 };
+enum class OffsetMode { Off, Auto, Fixed };
+struct OffsetPolicy {
+    OffsetMode mode=OffsetMode::Off;
+    double fixedHz=100000; // receive frequency minus IQ center
+    double passbandLowHz=-3000,passbandHighHz=3000;
+    double dcGuardHz=5000;
+};
 // Device-independent frequency policy. It has no Qt or SoapySDR dependency.
 // The device worker owns this object and serializes access to it.
 class TuningController {
 public:
     void synchronize(TuningCapabilities capabilities, bool reset = false);
-    [[nodiscard]] TuningPlan plan(double receiveHz, bool forceCenter = false) const;
-    void commit(const TuningPlan& plan);
+    [[nodiscard]] TuningPlan plan(double receiveHz, bool forceCenter = false,OffsetPolicy policy={}) const;
+    void commit(const TuningPlan& plan,OffsetPolicy policy={});
     [[nodiscard]] const TuningState& state() const noexcept { return state_; }
 private:
     [[nodiscard]] bool inBand(double hz) const;
