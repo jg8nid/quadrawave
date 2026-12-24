@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Quadrawave VERSION 0.3.2 LANGUAGES CXX)
+project(Quadrawave VERSION 0.3.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -206,6 +206,22 @@ if(BUILD_TESTING)
     add_executable(quadrawave_tuning_test tests/tuning_test.cpp src/tuning_controller.cpp)
     target_include_directories(quadrawave_tuning_test PRIVATE src)
     add_test(NAME tuning_policy COMMAND quadrawave_tuning_test)
+endif()
+
+if(BUILD_TESTING AND QUADRAWAVE_WITH_SOAPYSDR)
+    add_executable(quadrawave_soapy_backend_test tests/soapy_backend_test.cpp src/soapy_backend.cpp
+        src/soapy_stream_setup.cpp src/stream_buffer_policy.cpp src/device_setting_policy.cpp)
+    target_include_directories(quadrawave_soapy_backend_test PRIVATE src)
+    target_link_libraries(quadrawave_soapy_backend_test PRIVATE Qt6::Core)
+    if(TARGET SoapySDR::SoapySDR)
+        target_link_libraries(quadrawave_soapy_backend_test PRIVATE SoapySDR::SoapySDR)
+    else()
+        target_link_libraries(quadrawave_soapy_backend_test PRIVATE SoapySDR)
+    endif()
+    add_test(NAME soapy_backend_hf_override COMMAND quadrawave_soapy_backend_test)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-empty-soapy")
+    set_tests_properties(soapy_backend_hf_override PROPERTIES
+        ENVIRONMENT "SOAPY_SDR_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-empty-soapy")
 endif()
 
 if(BUILD_TESTING)

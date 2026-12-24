@@ -237,7 +237,7 @@ public:
         constexpr auto rx = SOAPY_SDR_RX;
         query(out, "Center frequency", [&] { out.tuning.centerHz = device_->getFrequency(rx, ch); });
         query(out, "Tuning ranges", [&] { out.tuning.centerRanges = ranges(device_->getFrequencyRange(rx, ch)); });
-        if (driverKey_ == "rtlsdr") {
+        if (isRtlSdrDriver(driverKey_)) {
             extendRtlHfRange(driverKey_, allowHfTuning_, out.tuning.centerRanges);
             Setting s; s.id = "app:allowHfTuning"; s.label = "Allow HF tuning below reported range";
             s.description = "Allow RTL-SDR tuning below the driver-reported range. The device and driver must support HF reception.";
@@ -311,7 +311,7 @@ public:
     }
     void setCenterFrequency(double hz) override {
         if (!device_) throw std::logic_error("No open device");
-        if (driverKey_ == "rtlsdr" && allowHfTuning_) {
+        if (isRtlSdrDriver(driverKey_) && allowHfTuning_) {
             const auto reported = device_->getFrequencyRange(SOAPY_SDR_RX, channel_, "RF");
             if (!reported.empty()) {
                 const auto lowest = std::min_element(reported.begin(), reported.end(),

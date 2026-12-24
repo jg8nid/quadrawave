@@ -13,12 +13,15 @@ template<class F> void rejects(F&& callback, const char* message) {
     throw std::runtime_error(message);
 }
 void cases() {
+    check(qw::isRtlSdrDriver("RTLSDR"), "SoapyRTLSDR's driver key must be recognized");
+    check(qw::isRtlSdrDriver("rtlsdr"), "RTL-SDR enumeration driver must be recognized");
+    check(!qw::isRtlSdrDriver("other"), "unrelated driver must not be recognized");
     std::vector<qw::Range> rtlRanges{{24e6, 1764e6, 0}};
     qw::extendRtlHfRange("rtlsdr", false, rtlRanges);
     check(rtlRanges[0].minimum == 24e6, "HF override must default to disabled");
     qw::extendRtlHfRange("other", true, rtlRanges);
     check(rtlRanges[0].minimum == 24e6, "HF override must not affect other drivers");
-    qw::extendRtlHfRange("rtlsdr", true, rtlRanges);
+    qw::extendRtlHfRange("RTLSDR", true, rtlRanges);
     check(rtlRanges[0].minimum == 0 && rtlRanges[0].maximum == 1764e6, "HF override must preserve upper limit");
     qw::TuningController hfController;
     hfController.synchronize({100e6, 2e6, std::nullopt, rtlRanges}, true);

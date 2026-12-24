@@ -1,3 +1,10 @@
+quadrawave (0.3.3-1) unstable; urgency=medium
+
+  * Fix RTL-SDR identification so the HF tuning option is displayed.
+  * Test the option against a simulated SoapyRTLSDR device.
+
+ -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Thu, 24 Dec 2026 11:18:25 +0900
+
 quadrawave (0.3.2-1) unstable; urgency=medium
 
   * Allow optional RTL-SDR HF tuning below the driver-reported range.
