@@ -410,7 +410,7 @@ void DeviceWorker::run(std::stop_token stop) {
                     throw std::logic_error("BC FM requires at least 200 kS/s of IQ");
                 if(isFm(mode) && command->operation==Operation::StartDemod && command->deemphasisUs!=50 && command->deemphasisUs!=75)
                     throw std::logic_error("Invalid FM de-emphasis");
-                if(command->offsetMode!=OffsetMode::Off && session && tuning.state().receiveHz) {
+                if(!replaying && command->offsetMode!=OffsetMode::Off && session && tuning.state().receiveHz) {
                     auto policyCommand=*command;
                     if(command->operation==Operation::SetDemodBandwidth) {policyCommand.mode=demodConfig->mode;policyCommand.ecssSideband=demodConfig->ecssSideband;}
                     const auto policy=offsetPolicy(policyCommand,{});
@@ -449,7 +449,7 @@ void DeviceWorker::run(std::stop_token stop) {
                 {
                     const auto side=static_cast<int>(command->ecssSideband);
                     if(side<0 || side>2)throw std::logic_error("Invalid ECSS sideband");
-                    if(command->offsetMode!=OffsetMode::Off && tuning.state().receiveHz) {
+                    if(!replaying && command->offsetMode!=OffsetMode::Off && tuning.state().receiveHz) {
                         auto policyCommand=*command;policyCommand.mode=demodConfig->mode;policyCommand.bandwidthHz=demodConfig->bandwidth;
                         const auto policy=offsetPolicy(policyCommand,{});
                         const auto plan=tuning.plan(*tuning.state().receiveHz,false,policy);
@@ -541,7 +541,10 @@ void DeviceWorker::run(std::stop_token stop) {
                 const bool forceCenter = command->operation == Operation::CenterOnReceive;
                 if (forceCenter && !tuning.state().receiveHz) throw std::logic_error("No receive frequency is known");
                 const double target = forceCenter ? *tuning.state().receiveHz : command->receiveHz;
-                const auto policy=offsetPolicy(*command,command->bookmarkTune?nullptr:demodConfig);
+                auto policy=offsetPolicy(*command,command->bookmarkTune?nullptr:demodConfig);
+                // Recorded IQ has a fixed center; hardware offset policies cannot
+                // retune it and must not block tuning within the recorded band.
+                if(replaying) policy.mode=OffsetMode::Off;
                 auto plan = tuning.plan(target, forceCenter,policy);
                 const auto mode=command->bookmarkTune?command->mode:demodConfig?demodConfig->mode:command->mode;
                 const auto width=command->bookmarkTune?command->bandwidthHz:demodConfig?demodConfig->bandwidth:command->bandwidthHz;
