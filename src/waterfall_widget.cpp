@@ -11,7 +11,8 @@
 namespace qw {
 namespace {
 constexpr std::size_t historyBudget=64*1024*1024;
-constexpr std::size_t maxRows=600;
+constexpr std::size_t maxHistoryBudget=256*1024*1024;
+constexpr std::size_t preferredRows=600;
 constexpr int encodingFloor=-150;
 QRgb interpolate(QRgb a,QRgb b,double t) {
     const auto mix=[t](int x,int y){return qRound(x+(y-x)*t);};
@@ -35,6 +36,17 @@ WaterfallWidget::WaterfallWidget(SpectrumWidget* spectrum,QWidget* parent):QWidg
 QRectF WaterfallWidget::plotRect() const {
     const auto axis=spectrum_->plotRect();
     return {axis.left(),22,axis.width(),static_cast<double>(std::max(0,height()-23))};
+}
+std::size_t WaterfallWidget::historyCapacity(std::size_t bins,int visibleRows) noexcept {
+    if(!bins)return 0;
+    const auto height=static_cast<std::size_t>(std::max(1,visibleRows));
+    // Avoid overflowing the byte calculation for malformed frames.
+    const auto visibleBytes=height>maxHistoryBudget/bins?maxHistoryBudget:height*bins;
+    const auto budget=std::max(historyBudget,visibleBytes);
+    return std::max<std::size_t>(1,std::min(std::max(preferredRows,height),budget/bins));
+}
+std::size_t WaterfallWidget::historyCapacity() const noexcept {
+    return historyCapacity(binCount_,qRound(plotRect().height()));
 }
 void WaterfallWidget::setLevels(int low,int high) {
     low=std::clamp(low,-150,9); high=std::clamp(high,low+1,10);
@@ -92,7 +104,7 @@ void WaterfallWidget::appendFrame() {
         row.bins[i]=std::isfinite(db)?static_cast<std::uint8_t>(std::clamp(qRound(std::clamp(db,-150.f,105.f))-encodingFloor,0,255)):0;
     }
     rows_.push_front(std::move(row));
-    const auto limit=std::max<std::size_t>(1,std::min(maxRows,historyBudget/binCount_));
+    const auto limit=historyCapacity();
     while(rows_.size()>limit) rows_.pop_back();
     if(!dirty_ && !image_.isNull()) {
         const auto stride=static_cast<std::size_t>(image_.bytesPerLine());
@@ -142,14 +154,21 @@ void WaterfallWidget::paintEvent(QPaintEvent*) {
     if(plot.width()<10 || plot.height()<10) return;
     if(dirty_) rebuild();
     if(image_.isNull()) {p.drawText(plot,Qt::AlignCenter,tr("Waiting for IQ waterfall")); return;}
-    p.drawImage(plot.topLeft(),image_);
+    const auto count=std::min(historyRows(),image_.height());
+    // If even the memory ceiling cannot hold one full row per screen pixel,
+    // fill the plot with the retained history instead of leaving a dead area.
+    const bool stretch=count>0 && count<image_.height() && rows_.size()>=historyCapacity();
+    if(stretch)
+        p.drawImage(plot,image_,QRectF(0,0,image_.width(),count));
+    else p.drawImage(plot.topLeft(),image_);
     p.setPen(QColor("#72828f")); p.drawRect(plot.adjusted(-1,-1,0,0));
     // Left axis is elapsed time relative to the newest acquired row, not
     // an assumed constant line rate (FFT publication can be slower).
-    const auto count=std::min(historyRows(),image_.height());
+    const int displayRows=stretch?image_.height():count;
     const int step=std::max(35,fontMetrics().height()*2);
-    for(int y=0;y<count;y+=step) {
-        const auto seconds=std::chrono::duration<double>(rows_.front().time-rows_[static_cast<std::size_t>(y)].time).count();
+    for(int y=0;y<displayRows;y+=step) {
+        const auto row=stretch?static_cast<std::size_t>(y)*static_cast<std::size_t>(count)/static_cast<std::size_t>(displayRows):static_cast<std::size_t>(y);
+        const auto seconds=std::chrono::duration<double>(rows_.front().time-rows_[row].time).count();
         p.setPen(QColor("#aebcc7"));
         p.drawText(QRectF(0,plot.top()+y,plot.left()-4,fontMetrics().height()),Qt::AlignRight|Qt::AlignTop,QString::number(seconds,'f',1)+QStringLiteral("s"));
     }

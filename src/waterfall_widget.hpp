@@ -17,6 +17,7 @@ public:
     void setRowsPerSecond(int rate);
     void setCollecting(bool enabled);
     int historyRows() const noexcept { return static_cast<int>(rows_.size()); }
+    static std::size_t historyCapacity(std::size_t bins,int visibleRows) noexcept;
     QRectF plotRect() const;
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -34,6 +35,7 @@ private:
     void rebuild();
     void renderRow(const Row& row,uchar* dest) const;
     void updateColors();
+    std::size_t historyCapacity() const noexcept;
     SpectrumWidget* spectrum_;
     std::deque<Row> rows_;
     std::vector<Range> projection_;

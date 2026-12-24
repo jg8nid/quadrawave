@@ -32,7 +32,11 @@ std::runtime_error fileError(const char* action, const QFileDevice& file) {
 }
 
 struct SigmfRecorder::Impl {
-    IqQueue queue;
+    // About one second at 2.048 MS/s, independently of read sizes.
+    BasicIqQueue<256> queue;
+    // Only the producer accesses this unpublished slot. Coalescing short
+    // device reads makes the queue capacity depend on samples, not reads.
+    IqBlock* pending = nullptr;
     QString base;
     std::string hardware;
     double rate, center;
@@ -56,6 +60,10 @@ struct SigmfRecorder::Impl {
     void finish(std::string message) {
         if (ending.exchange(true)) return;
         { std::lock_guard lock(mutex); reason = std::move(message); }
+        if (pending) {
+            queue.publish();
+            pending = nullptr;
+        }
         queue.finish();
     }
 
@@ -176,17 +184,30 @@ void SigmfRecorder::enqueue(const IqBlock& block) {
         finish("Hardware timestamp discontinuity");
         return;
     }
-    auto* slot = impl_->queue.tryWrite();
-    if (!slot) { finish("Recording queue full; stopped before dropping samples"); return; }
-    if (impl_->first) {
-        impl_->firstArrival = QDateTime::currentDateTimeUtc();
-        impl_->first = false;
-    }
     if (block.hardwareTimeNs) impl_->nextTime = *block.hardwareTimeNs + std::llround(static_cast<double>(block.count) * 1e9 / impl_->rate);
     else impl_->nextTime.reset();
-    slot->count = block.count;
-    std::copy_n(block.samples.begin(), block.count, slot->samples.begin());
-    impl_->queue.publish();
+    std::size_t consumed=0;
+    while(consumed<block.count) {
+        if(!impl_->pending) {
+            impl_->pending=impl_->queue.tryWrite();
+            if(!impl_->pending) { finish("Recording queue full; stopped before dropping samples"); return; }
+            impl_->pending->count=0;
+            if(impl_->first) {
+                impl_->firstArrival=QDateTime::currentDateTimeUtc();
+                impl_->first=false;
+            }
+        }
+        auto* slot=impl_->pending;
+        const auto count=std::min(block.count-consumed,iqBlockSize-slot->count);
+        std::copy_n(block.samples.begin()+static_cast<std::ptrdiff_t>(consumed),count,
+                    slot->samples.begin()+static_cast<std::ptrdiff_t>(slot->count));
+        consumed+=count;
+        slot->count+=count;
+        if(slot->count==iqBlockSize) {
+            impl_->queue.publish();
+            impl_->pending=nullptr;
+        }
+    }
 }
 RecordingStatus SigmfRecorder::status() const {
     RecordingStatus out;

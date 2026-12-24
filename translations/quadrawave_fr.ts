@@ -1419,8 +1419,8 @@ Lors de l'ajout, les signets identiques et les plans de bandes dont l'identifian
         <message>
             <location line="-12"></location>
             <location line="+12"></location>
-            <source>Carrier lost · free-running</source>
-            <translation>Porteuse perdue · oscillateur libre</translation>
+            <source>Carrier lock lost · free-running</source>
+            <translation>Verrouillage de porteuse perdu · oscillateur libre</translation>
         </message>
         <message>
             <location line="-12"></location>

@@ -4,6 +4,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <semaphore>
 #include <span>
@@ -35,12 +36,14 @@ struct IqBlock {
 
 // Exactly one producer and one consumer. Slots remain owned by the consumer
 // until releaseRead(); the producer never waits or overwrites unread samples.
-class IqQueue {
+template<std::size_t Capacity>
+class BasicIqQueue {
+    static_assert(Capacity>0 && Capacity<static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()));
 public:
     IqBlock* tryWrite() noexcept {
         const auto head = head_.load(std::memory_order_relaxed);
-        if (head - tail_.load(std::memory_order_acquire) >= iqQueueSize) return nullptr;
-        return &blocks_[head % iqQueueSize];
+        if (head - tail_.load(std::memory_order_acquire) >= Capacity) return nullptr;
+        return &blocks_[head % Capacity];
     }
     void publish() noexcept {
         head_.fetch_add(1, std::memory_order_release);
@@ -51,17 +54,18 @@ public:
         available_.acquire();
         const auto tail = tail_.load(std::memory_order_relaxed);
         if (tail == head_.load(std::memory_order_acquire)) return nullptr;
-        return &blocks_[tail % iqQueueSize];
+        return &blocks_[tail % Capacity];
     }
     void releaseRead() noexcept { tail_.fetch_add(1, std::memory_order_release); }
     // Called once by the producer, after its final publish.
     void finish() noexcept { available_.release(); }
 private:
-    std::array<IqBlock, iqQueueSize> blocks_{};
+    std::array<IqBlock, Capacity> blocks_{};
     alignas(64) std::atomic<std::uint64_t> head_{0};
     alignas(64) std::atomic<std::uint64_t> tail_{0};
-    std::counting_semaphore<iqQueueSize + 1> available_{0};
+    std::counting_semaphore<static_cast<std::ptrdiff_t>(Capacity + 1)> available_{0};
 };
+using IqQueue=BasicIqQueue<iqQueueSize>;
 
 enum class IqRecordingFormat { Cf32, Ci16, Ci8 };
 enum class RecordingPhase { Idle, Recording, Finalizing, Completed, Failed };

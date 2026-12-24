@@ -261,33 +261,33 @@ public:
             }
             std::sort(presets.begin(), presets.end());
             presets.erase(std::unique(presets.begin(), presets.end()), presets.end());
-            addNumeric(out, "sampleRate", "Sample rate", "S/s", "Receiver", std::move(allowed), device_->getSampleRate(rx, ch), [this, ch](double v) { device_->setSampleRate(rx, ch, v); }, Presentation::SampleRate, presets);
+            addNumeric(out, "sampleRate", "Sample rate", "S/s", "Receiver", std::move(allowed), device_->getSampleRate(rx, ch), [this, ch](double v) { device_->setSampleRate(SOAPY_SDR_RX, ch, v); }, Presentation::SampleRate, presets);
         });
         query(out, "Bandwidth", [&] {
-            addNumeric(out, "bandwidth", "Bandwidth", "Hz", "Receiver", ranges(device_->getBandwidthRange(rx, ch)), device_->getBandwidth(rx, ch), [this, ch](double v) { device_->setBandwidth(rx, ch, v); }, Presentation::Bandwidth);
+            addNumeric(out, "bandwidth", "Bandwidth", "Hz", "Receiver", ranges(device_->getBandwidthRange(rx, ch)), device_->getBandwidth(rx, ch), [this, ch](double v) { device_->setBandwidth(SOAPY_SDR_RX, ch, v); }, Presentation::Bandwidth);
         });
         query(out, "Antennas", [&] {
             auto options = choices(device_->listAntennas(rx, ch));
             if (options.empty()) return;
             Setting s; s.id = "antenna"; s.label = "Antenna"; s.group = "Receiver";
             s.type = SettingType::Choice; s.choices = std::move(options); s.value = device_->getAntenna(rx, ch);
-            add(out, std::move(s), [this, ch](const std::string& v) { device_->setAntenna(rx, ch, v); });
+            add(out, std::move(s), [this, ch](const std::string& v) { device_->setAntenna(SOAPY_SDR_RX, ch, v); });
         });
         query(out, "Gain mode", [&] {
             if (!device_->hasGainMode(rx, ch)) return;
             Setting s; s.id = "agc"; s.label = "Automatic gain"; s.group = "Gain";
             s.type = SettingType::Boolean; s.value = device_->getGainMode(rx, ch) ? "true" : "false";
             s.changePolicy = ChangePolicy::Live;
-            add(out, std::move(s), [this, ch](const std::string& v) { device_->setGainMode(rx, ch, v == "true"); });
+            add(out, std::move(s), [this, ch](const std::string& v) { device_->setGainMode(SOAPY_SDR_RX, ch, v == "true"); });
         });
         query(out, "Overall gain", [&] {
             const auto r = device_->getGainRange(rx, ch);
-            addNumeric(out, "gain", "Overall gain", "dB", "Gain", ranges({r}), device_->getGain(rx, ch), [this, ch](double v) { device_->setGain(rx, ch, v); }, Presentation::Gain);
+            addNumeric(out, "gain", "Overall gain", "dB", "Gain", ranges({r}), device_->getGain(rx, ch), [this, ch](double v) { device_->setGain(SOAPY_SDR_RX, ch, v); }, Presentation::Gain);
         });
         query(out, "Gain stages", [&] {
             for (const auto& name : device_->listGains(rx, ch)) query(out, name, [&] {
                 const auto r = device_->getGainRange(rx, ch, name);
-                addNumeric(out, "gain:" + name, name, "dB", "Gain", ranges({r}), device_->getGain(rx, ch, name), [this, ch, name](double v) { device_->setGain(rx, ch, name, v); }, Presentation::Gain);
+                addNumeric(out, "gain:" + name, name, "dB", "Gain", ranges({r}), device_->getGain(rx, ch, name), [this, ch, name](double v) { device_->setGain(SOAPY_SDR_RX, ch, name, v); }, Presentation::Gain);
             });
         });
         if(!settingPolicy_.warning().empty()) out.warnings.push_back(settingPolicy_.warning());

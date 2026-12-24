@@ -1419,8 +1419,8 @@ Beim Hinzufügen werden identische Lesezeichen und Bandpläne mit vorhandener ID
         <message>
             <location line="-12"></location>
             <location line="+12"></location>
-            <source>Carrier lost · free-running</source>
-            <translation>Träger verloren · freilaufend</translation>
+            <source>Carrier lock lost · free-running</source>
+            <translation>Trägersynchronisation verloren · freilaufend</translation>
         </message>
         <message>
             <location line="-12"></location>

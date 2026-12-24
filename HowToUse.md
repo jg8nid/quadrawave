@@ -39,6 +39,7 @@ The IQ input display shows RMS over the sampled bandwidth and the peak absolute 
 - Click the spectrum to tune, scroll over it to zoom around the pointer, and drag horizontally to pan. Drag a receive-passband edge to adjust the filter.
 - Right-click the dB scale on the left side of the spectrum to set the minimum or maximum level, or reset the range to −120 to 0 dBFS/bin. The range is saved.
 - The waterfall has its own palette, minimum and maximum dB levels, and rows-per-second controls. Use **View → Show waterfall** to hide or show it, and drag the divider between the spectrum and waterfall to resize them.
+- Waterfall history uses up to 256 MiB as needed to fill the display. At very large FFT sizes and window heights, the memory limit can require stretching retained rows vertically; the time labels still show their actual ages.
 - The S-meter initially displays uncalibrated dBFS, not an absolute antenna-input level. **View → Set S9 reference…** allows a relative reference from a known signal; device and tuning changes can clear it.
 
 ## Bookmarks and bands

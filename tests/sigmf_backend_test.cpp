@@ -46,6 +46,41 @@ void nonFiniteInteger(const QString& directory) {
     qw::IqBlock block{};block.count=1;block.samples[0]={std::numeric_limits<float>::quiet_NaN(),0};recorder.enqueue(block);recorder.finish();recorder.join();
     check(recorder.status().phase==qw::RecordingPhase::Failed,"Non-finite integer IQ must fail");
 }
+void shortBlockBurst(const QString& directory) {
+    qw::SigmfRecorder recorder(directory.toStdString(),"test",2048000,6100000,qw::IqRecordingFormat::Ci8);
+    qw::IqBlock block{};block.count=17;
+    constexpr int blocks=1000;
+    for(int n=0;n<blocks;++n) {
+        for(std::size_t i=0;i<block.count;++i) {
+            const bool alternate=(static_cast<std::size_t>(n)*block.count+i)%2!=0;
+            block.samples[i]=alternate?qw::IqSample(-0.5f,0.25f):qw::IqSample(0.5f,-0.25f);
+        }
+        recorder.enqueue(block);
+    }
+    recorder.finish();recorder.join();
+    const auto status=recorder.status();
+    check(status.phase==qw::RecordingPhase::Completed && status.samples==blocks*block.count,"Short IQ burst was not recorded completely");
+    QFile data(QString::fromStdString(status.basePath)+".sigmf-data");
+    check(data.open(QIODevice::ReadOnly),"Missing short-block recording");
+    const auto bytes=data.readAll();
+    check(bytes.size()==static_cast<qsizetype>(blocks*block.count*2),"Short-block recording size is incorrect");
+    for(qsizetype i=0;i<bytes.size();i+=4)
+        check(bytes.mid(i,4)==QByteArray::fromHex("40e0c020"),"Short-block recording order is incorrect");
+}
+void discontinuityFlushesPending(const QString& directory) {
+    qw::SigmfRecorder recorder(directory.toStdString(),"test",48000,6100000,qw::IqRecordingFormat::Ci8);
+    qw::IqBlock block{};block.count=3;block.hardwareTimeNs=0;
+    block.samples[0]={0.5f,-0.25f};block.samples[1]=block.samples[0];block.samples[2]=block.samples[0];
+    recorder.enqueue(block);
+    block.hardwareTimeNs=1000000000;
+    recorder.enqueue(block);
+    recorder.join();
+    const auto status=recorder.status();
+    check(status.phase==qw::RecordingPhase::Failed && status.error=="Hardware timestamp discontinuity","Discontinuity was not reported");
+    check(status.samples==3,"Samples preceding a discontinuity were lost");
+    QFile data(QString::fromStdString(status.basePath)+".sigmf-data");
+    check(data.open(QIODevice::ReadOnly) && data.readAll()==QByteArray::fromHex("40e040e040e0"),"Pending IQ was not flushed on discontinuity");
+}
 void recordingFailures(const QString& directory) {
     // Historical tests covered an unavailable directory and stopping before
     // the first sample; neither should leave completed SigMF files.
@@ -73,6 +108,8 @@ int main(int argc,char** argv) {
     recordAndReplay(dir.path(),qw::IqRecordingFormat::Ci16,"ci16_le",4,QByteArray::fromHex("0080ff7f004000e0ff7f008000000001"));
     recordAndReplay(dir.path(),qw::IqRecordingFormat::Ci8,"ci8",2,QByteArray::fromHex("807f40e07f800001"));
     nonFiniteInteger(dir.path());
+    shortBlockBurst(dir.path());
+    discontinuityFlushesPending(dir.path());
     recordingFailures(dir.path());
     rejectsInvalidLength(dir.filePath("invalid_ci8"),"ci8",1);
     rejectsInvalidLength(dir.filePath("invalid_ci16"),"ci16_le",2);

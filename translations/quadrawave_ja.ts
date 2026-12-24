@@ -975,17 +975,17 @@ When adding, identical bookmarks and band plans with an existing ID are skipped.
     <message>
         <location line="+2"/>
         <source>Carrier locked</source>
-        <translation>搬送波同期</translation>
+        <translation>搬送波ロック</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Carrier search · muted</source>
-        <translation>搬送波探索中 · ミュート</translation>
+        <translation>搬送波サーチ・ミュート</translation>
     </message>
     <message>
         <location line="+0"/>
-        <source>Carrier lost · free-running</source>
-        <translation>搬送波喪失 · フリーラン中</translation>
+        <source>Carrier lock lost · free-running</source>
+        <translation>搬送波ロック消失・フリーラン</translation>
     </message>
     <message>
         <location line="+2"/>

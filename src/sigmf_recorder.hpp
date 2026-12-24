@@ -4,7 +4,7 @@
 #include <memory>
 
 namespace qw {
-// One producer (device thread), one disk writer, independent of the DSP queue.
+// One producer (device thread), which also calls finish, and one disk writer.
 class SigmfRecorder {
 public:
     SigmfRecorder(std::string directory, std::string hardware, double sampleRateHz, double centerHz,

@@ -549,19 +549,19 @@ MainWindow::MainWindow() {
     palette->addItem(tr("Thermal"),static_cast<int>(WaterfallPalette::Thermal));
     palette->addItem(tr("Grayscale"),static_cast<int>(WaterfallPalette::Grayscale));
     savedIndex(palette,QStringLiteral("waterfall/palette"),0);
-    auto* low=new QSpinBox(waterfallPanel); low->setObjectName(QStringLiteral("waterfallLow"));
-    auto* high=new QSpinBox(waterfallPanel); high->setObjectName(QStringLiteral("waterfallHigh"));
-    low->setRange(-150,9); high->setRange(-149,10);
-    low->setValue(std::clamp(fftSettings.value(QStringLiteral("waterfall/low"),-100).toInt(),-150,9));
-    high->setValue(std::clamp(fftSettings.value(QStringLiteral("waterfall/high"),-35).toInt(),low->value()+1,10));
-    low->setMaximum(high->value()-1); high->setMinimum(low->value()+1);
-    low->setToolTip(tr("Waterfall minimum level (dBFS/bin)")); high->setToolTip(tr("Waterfall maximum level (dBFS/bin)"));
+    auto* waterfallLow=new QSpinBox(waterfallPanel); waterfallLow->setObjectName(QStringLiteral("waterfallLow"));
+    auto* waterfallHigh=new QSpinBox(waterfallPanel); waterfallHigh->setObjectName(QStringLiteral("waterfallHigh"));
+    waterfallLow->setRange(-150,9); waterfallHigh->setRange(-149,10);
+    waterfallLow->setValue(std::clamp(fftSettings.value(QStringLiteral("waterfall/low"),-100).toInt(),-150,9));
+    waterfallHigh->setValue(std::clamp(fftSettings.value(QStringLiteral("waterfall/high"),-35).toInt(),waterfallLow->value()+1,10));
+    waterfallLow->setMaximum(waterfallHigh->value()-1); waterfallHigh->setMinimum(waterfallLow->value()+1);
+    waterfallLow->setToolTip(tr("Waterfall minimum level (dBFS/bin)")); waterfallHigh->setToolTip(tr("Waterfall maximum level (dBFS/bin)"));
     auto* speed=new QComboBox(waterfallPanel); speed->setObjectName(QStringLiteral("waterfallSpeed"));
     for(int n:{5,10,15}) speed->addItem(QString::number(n),n);
     savedIndex(speed,QStringLiteral("waterfall/speed"),15);
     waterfallControls->addWidget(palette);
-    waterfallControls->addWidget(new QLabel(tr("Min dB"),waterfallPanel)); waterfallControls->addWidget(low);
-    waterfallControls->addWidget(new QLabel(tr("Max dB"),waterfallPanel)); waterfallControls->addWidget(high);
+    waterfallControls->addWidget(new QLabel(tr("Min dB"),waterfallPanel)); waterfallControls->addWidget(waterfallLow);
+    waterfallControls->addWidget(new QLabel(tr("Max dB"),waterfallPanel)); waterfallControls->addWidget(waterfallHigh);
     waterfallControls->addWidget(new QLabel(tr("Rows/s"),waterfallPanel)); waterfallControls->addWidget(speed);
     waterfallControls->addStretch();
     waterfallControls->setObjectName(QStringLiteral("waterfallControls"));centerRowContents(waterfallControls);
@@ -569,15 +569,15 @@ MainWindow::MainWindow() {
     auto* waterfall=new WaterfallWidget(spectrumWidget_,waterfallPanel);
     waterfall->setObjectName(QStringLiteral("waterfallWidget"));
     waterfallLayout->addWidget(waterfall,1);
-    const auto waterfallSettings=[waterfall,palette,low,high,speed] {
-        low->setMaximum(high->value()-1); high->setMinimum(low->value()+1);
-        waterfall->setLevels(low->value(),high->value());
+    const auto waterfallSettings=[waterfall,palette,waterfallLow,waterfallHigh,speed] {
+        waterfallLow->setMaximum(waterfallHigh->value()-1); waterfallHigh->setMinimum(waterfallLow->value()+1);
+        waterfall->setLevels(waterfallLow->value(),waterfallHigh->value());
         waterfall->setPalette(static_cast<WaterfallPalette>(palette->currentData().toInt()));
         waterfall->setRowsPerSecond(speed->currentData().toInt());
-        QSettings s; s.setValue(QStringLiteral("waterfall/low"),low->value()); s.setValue(QStringLiteral("waterfall/high"),high->value());
+        QSettings s; s.setValue(QStringLiteral("waterfall/low"),waterfallLow->value()); s.setValue(QStringLiteral("waterfall/high"),waterfallHigh->value());
         s.setValue(QStringLiteral("waterfall/palette"),palette->currentData()); s.setValue(QStringLiteral("waterfall/speed"),speed->currentData());
     };
-    connect(low,&QSpinBox::valueChanged,this,waterfallSettings); connect(high,&QSpinBox::valueChanged,this,waterfallSettings);
+    connect(waterfallLow,&QSpinBox::valueChanged,this,waterfallSettings); connect(waterfallHigh,&QSpinBox::valueChanged,this,waterfallSettings);
     connect(palette,&QComboBox::currentIndexChanged,this,waterfallSettings); connect(speed,&QComboBox::currentIndexChanged,this,waterfallSettings);
     waterfallSettings();
     displaySplit->addWidget(waterfallPanel);
@@ -1809,7 +1809,7 @@ void MainWindow::renderStreamStatus() {
         else if(state.demod.mode==DemodMode::CW) message=tr("CW · 48 kHz mono");
         else if(state.demod.mode==DemodMode::ECSS) message=tr("ECSS · %1 · %2 · PLL offset %3 Hz")
             .arg(state.demod.ecssSideband==EcssSideband::Both?QStringLiteral("DSB"):state.demod.ecssSideband==EcssSideband::Upper?QStringLiteral("USB"):QStringLiteral("LSB"))
-            .arg(state.demod.carrierLocked?tr("Carrier locked"):state.demod.carrierHoldover?tr("Carrier lost · free-running"):tr("Carrier search · muted"))
+            .arg(state.demod.carrierLocked?tr("Carrier locked"):state.demod.carrierHoldover?tr("Carrier lock lost · free-running"):tr("Carrier search · muted"))
             .arg(state.demod.carrierOffsetHz,0,'f',1);
         else if(state.demod.mode==DemodMode::NBFM) message=tr("NFM · 48 kHz mono · %1 · %2 dBFS")
             .arg(state.demod.squelchOpen?tr("Squelch open"):tr("Squelch closed"))
@@ -1821,7 +1821,7 @@ void MainWindow::renderStreamStatus() {
         else message=tr("WFM · 19 kHz pilot not detected · mono fallback");
         QString summary;
         if(state.demod.mode==DemodMode::ECSS)
-            summary=(state.demod.carrierLocked?tr("Carrier locked"):state.demod.carrierHoldover?tr("Carrier lost · free-running"):tr("Carrier search · muted"))
+            summary=(state.demod.carrierLocked?tr("Carrier locked"):state.demod.carrierHoldover?tr("Carrier lock lost · free-running"):tr("Carrier search · muted"))
                 +QStringLiteral("\n")+tr("PLL offset %1 Hz").arg(state.demod.carrierOffsetHz,0,'f',1);
         else if(state.demod.mode==DemodMode::NBFM)
             summary=(state.demod.squelchOpen?tr("Squelch open"):tr("Squelch closed"))

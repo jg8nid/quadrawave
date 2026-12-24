@@ -1,3 +1,12 @@
+quadrawave (0.3.1-1) unstable; urgency=medium
+
+  * Fix building SoapySDR device callbacks with GCC 13.
+  * Improve IQ recording queue tolerance for small reads and disk stalls.
+  * Clarify ECSS carrier lock status and remove shadowed local names.
+  * Keep enough waterfall history to fill the available display area.
+
+ -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Thu, 24 Dec 2026 09:32:16 +0900
+
 quadrawave (0.3.0-1) unstable; urgency=medium
 
   * Add the Middle DSP AGC setting; renumber persisted AGC values.

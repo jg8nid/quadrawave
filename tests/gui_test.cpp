@@ -11,6 +11,7 @@
 #include "ssb_demod.hpp"
 #include "fm_demod.hpp"
 #include "spectrum_widget.hpp"
+#include "waterfall_widget.hpp"
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
@@ -88,6 +89,16 @@ private slots:
         mode->setCurrentIndex(mode->findData(static_cast<int>(qw::OffsetMode::Off)));
         QCOMPARE(apply->text(),QStringLiteral("Clear frequency offset"));
         for(const auto* name:{"exportSettings","exportBookmarks","exportBands","importSettings","importBookmarks","importBands"})QVERIFY(window.findChild<QAction*>(name));
+    }
+    void waterfallHistoryCapacity() {
+        // A large FFT must retain enough rows for the original 430-pixel
+        // viewport, even though 256 rows already consume 64 MiB.
+        QVERIFY(qw::WaterfallWidget::historyCapacity(262144,430)>=430);
+        QCOMPARE(qw::WaterfallWidget::historyCapacity(8192,430),std::size_t{600});
+        // Extremely tall views remain bounded; the painter fills the view by
+        // scaling the available rows when this limit is reached.
+        QCOMPARE(qw::WaterfallWidget::historyCapacity(262144,2000),std::size_t{1024});
+        QCOMPARE(qw::WaterfallWidget::historyCapacity(0,430),std::size_t{0});
     }
     void defaultDemodFilters() {
         {
