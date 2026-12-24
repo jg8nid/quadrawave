@@ -18,6 +18,8 @@ Linux is the current development platform; an RTL-SDR Blog V4 has been used for 
 
 See [HowToUse.md](HowToUse.md) for operating instructions and current limitations.
 
+For Ubuntu PPA and Debian repository installation instructions, see [INSTALL.md](INSTALL.md).
+
 ## Requirements
 
 - A C++20 compiler and CMake 3.22 or newer.
