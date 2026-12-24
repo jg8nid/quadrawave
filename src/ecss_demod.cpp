@@ -140,7 +140,9 @@ std::span<const float> EcssDemod::process(std::span<const IqSample> input) {
         auto measured=sample;
         for(auto& filter:s.meterFilters) measured=filter.run(measured);
         s.meter.observe(std::norm(measured));
-        s.power+=s.metricAlpha*(static_cast<double>(std::norm(sample))-s.power);
+        // Compare carrier strength with power in the selected RF channel.
+        // Out-of-band stations must not cause a valid carrier to be rejected.
+        s.power+=s.metricAlpha*(static_cast<double>(std::norm(measured))-s.power);
         // Estimate initial residual frequency from a narrow-band carrier.
         s.coarse1+=static_cast<float>(s.coarseAlpha)*(sample-s.coarse1);
         s.coarse2+=static_cast<float>(s.coarseAlpha)*(s.coarse1-s.coarse2);
