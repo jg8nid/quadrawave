@@ -61,7 +61,10 @@ QVector<SpectrumWidget::BookmarkLabel> SpectrumWidget::bookmarkLabels() const {
     const auto band=visibleBand();const auto plot=plotRect();
     if(!bookmarksVisible_ || !band || plot.width()<30) return labels;
     QVector<int> order;
-    for(int i=0;i<bookmarks_.size();++i) if(bookmarks_[i].frequency>=band->first && bookmarks_[i].frequency<=band->second) order.append(i);
+    for(int i=0;i<bookmarks_.size();++i) {
+        const auto frequency=static_cast<double>(bookmarks_[i].frequency);
+        if(frequency>=band->first && frequency<=band->second) order.append(i);
+    }
     std::stable_sort(order.begin(),order.end(),[&](int a,int b){return bookmarks_[a].frequency<bookmarks_[b].frequency;});
     for(int i:order) {
         const double x=plot.left()+(static_cast<double>(bookmarks_[i].frequency)-band->first)/(band->second-band->first)*plot.width();

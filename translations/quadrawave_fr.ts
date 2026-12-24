@@ -363,6 +363,30 @@ Squelch : %7%</translation>
     <context>
         <name>qw::MainWindow</name>
     <message>
+        <source>&amp;Help</source>
+        <translation>&amp;Aide</translation>
+    </message>
+    <message>
+        <source>About Quadrawave</source>
+        <translation>À propos de Quadrawave</translation>
+    </message>
+    <message>
+        <source>About Qt</source>
+        <translation>À propos de Qt</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Version %1</translation>
+    </message>
+    <message>
+        <source>Software-defined radio receiver.</source>
+        <translation>Récepteur radio logiciel.</translation>
+    </message>
+    <message>
+        <source>Licensed under GNU GPL version 3 or later.</source>
+        <translation>Sous licence GNU GPL version 3 ou ultérieure.</translation>
+    </message>
+    <message>
         <source>Application options</source>
         <translation>Options de l’application</translation>
     </message>

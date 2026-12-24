@@ -363,6 +363,30 @@ Rauschsperre: %7%</translation>
     <context>
         <name>qw::MainWindow</name>
     <message>
+        <source>&amp;Help</source>
+        <translation>&amp;Hilfe</translation>
+    </message>
+    <message>
+        <source>About Quadrawave</source>
+        <translation>Über Quadrawave</translation>
+    </message>
+    <message>
+        <source>About Qt</source>
+        <translation>Über Qt</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Version %1</translation>
+    </message>
+    <message>
+        <source>Software-defined radio receiver.</source>
+        <translation>Softwaredefinierter Funkempfänger.</translation>
+    </message>
+    <message>
+        <source>Licensed under GNU GPL version 3 or later.</source>
+        <translation>Lizenziert unter GNU GPL Version 3 oder neuer.</translation>
+    </message>
+    <message>
         <source>Application options</source>
         <translation>Anwendungsoptionen</translation>
     </message>

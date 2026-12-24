@@ -1117,6 +1117,25 @@ MainWindow::MainWindow() {
     if(QSettings().value(QStringLiteral("rigctl/enabled"),false).toBool())
         QTimer::singleShot(0,this,[rigAction]{rigAction->setChecked(true);});
     setupLanguageMenu();
+    auto* helpMenu=menuBar()->addMenu(tr("&Help"));
+    helpMenu->setObjectName(QStringLiteral("helpMenu"));
+    auto* aboutAction=helpMenu->addAction(tr("About Quadrawave"));
+    aboutAction->setObjectName(QStringLiteral("aboutQuadrawaveAction"));
+    connect(aboutAction,&QAction::triggered,this,[this] {
+        auto* box=new QMessageBox(QMessageBox::Information,tr("About Quadrawave"),{},QMessageBox::Ok,this);
+        box->setObjectName(QStringLiteral("aboutQuadrawaveDialog"));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setTextFormat(Qt::RichText);
+        box->setText(QStringLiteral("<h3>Quadrawave</h3><p>%1<br>%2</p><p>%3<br>%4</p><p><a href=\"https://github.com/jg8nid/quadrawave\">https://github.com/jg8nid/quadrawave</a></p>")
+            .arg(tr("Version %1").arg(QCoreApplication::applicationVersion()).toHtmlEscaped(),
+                 tr("Software-defined radio receiver.").toHtmlEscaped(),
+                 QStringLiteral("Copyright © 2026 Mitsuyasu Ichimura (JG8NID)"),
+                 tr("Licensed under GNU GPL version 3 or later.").toHtmlEscaped()));
+        box->open();
+    });
+    auto* aboutQtAction=helpMenu->addAction(tr("About Qt"));
+    aboutQtAction->setObjectName(QStringLiteral("aboutQtAction"));
+    connect(aboutQtAction,&QAction::triggered,this,[this]{QMessageBox::aboutQt(this,tr("About Qt"));});
     deviceStatus_ = new QLabel(tr("No receiver attached"), this);
     deviceStatus_->setObjectName(QStringLiteral("deviceConnectionStatus"));
     deviceStatus_->setTextFormat(Qt::PlainText);

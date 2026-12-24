@@ -294,6 +294,30 @@ DSP AGC: %6
 <context>
     <name>qw::MainWindow</name>
     <message>
+        <source>&amp;Help</source>
+        <translation>ヘルプ(&amp;H)</translation>
+    </message>
+    <message>
+        <source>About Quadrawave</source>
+        <translation>Quadrawaveについて</translation>
+    </message>
+    <message>
+        <source>About Qt</source>
+        <translation>Qtについて</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>バージョン %1</translation>
+    </message>
+    <message>
+        <source>Software-defined radio receiver.</source>
+        <translation>ソフトウェア無線受信機。</translation>
+    </message>
+    <message>
+        <source>Licensed under GNU GPL version 3 or later.</source>
+        <translation>GNU GPL バージョン3以降の下でライセンスされています。</translation>
+    </message>
+    <message>
         <source>Application options</source>
         <translation>アプリ設定</translation>
     </message>

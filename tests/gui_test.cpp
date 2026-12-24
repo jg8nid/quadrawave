@@ -64,6 +64,7 @@ private slots:
         QVERIFY(config_.isValid());
         QCoreApplication::setOrganizationName(QStringLiteral("QuadrawaveTest"));
         QCoreApplication::setApplicationName(QStringLiteral("QuadrawaveTest"));
+        QCoreApplication::setApplicationVersion(QStringLiteral("test-version"));
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,config_.path());
         QSettings::setPath(QSettings::IniFormat,QSettings::SystemScope,config_.path()+QStringLiteral("/system"));
@@ -72,12 +73,21 @@ private slots:
     void controls() {
         qw::MainWindow window;
         const auto menus=window.menuBar()->actions();
-        QVERIFY(menus.size()>=5);
+        QVERIFY(menus.size()>=6);
         QCOMPARE(menus[0]->text(),QStringLiteral("&File"));
         QCOMPARE(menus[1]->text(),QStringLiteral("&View"));
         QCOMPARE(menus[2]->text(),QStringLiteral("&Bookmarks"));
         QCOMPARE(menus[3]->text(),QStringLiteral("&Remote control"));
         QCOMPARE(menus[4]->text(),QStringLiteral("&Language"));
+        QCOMPARE(menus[5]->text(),QStringLiteral("&Help"));
+        auto* about=window.findChild<QAction*>("aboutQuadrawaveAction");
+        QVERIFY(about && window.findChild<QAction*>("aboutQtAction"));
+        about->trigger();
+        auto* aboutDialog=window.findChild<QMessageBox*>("aboutQuadrawaveDialog");
+        QVERIFY(aboutDialog);
+        QVERIFY(aboutDialog->text().contains(QStringLiteral("test-version")));
+        QVERIFY(aboutDialog->text().contains(QStringLiteral("https://github.com/jg8nid/quadrawave")));
+        aboutDialog->accept();
         auto* side=window.findChild<QComboBox*>("ecssSideband");
         auto* mode=window.findChild<QComboBox*>("iqOffsetMode");
         auto* apply=window.findChild<QPushButton*>("centerOnReceiveButton");
