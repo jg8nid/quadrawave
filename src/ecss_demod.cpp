@@ -50,7 +50,7 @@ struct EcssDemod::Impl {
     std::vector<float> intermediate;
     // A narrow carrier-only loop; the audio channel is filtered separately.
     IqSample coarse1{},coarse2{},previousCoarse{},correlation{},carrier1{},carrier2{};
-    double phase=0,frequency=0,coarseAlpha=0,carrierAlpha=0,metricAlpha=0;
+    double phase=0,frequency=0,coarseAlpha=0,carrierAlpha=0,trackingCarrierAlpha=0,metricAlpha=0;
     double kp=0,ki=0,trackKp=0,trackKi=0,correlationAlpha=0,power=0,phaseQuality=0,fade=0;
     unsigned acquisition=0,good=0,bad=0,holdSamples=0,carrierReturn=0;
     bool locked=false,holdover=false;
@@ -91,6 +91,7 @@ void EcssDemod::configure(double rate,double offset,double bandwidth) {
     s.locked=s.holdover=false; s.heldFrequency=0; s.dc=0;
     s.coarseAlpha=-std::expm1(-2*pi*350/rate);
     s.carrierAlpha=-std::expm1(-2*pi*65/rate);
+    s.trackingCarrierAlpha=-std::expm1(-2*pi*35/rate);
     s.metricAlpha=-std::expm1(-1/(0.04*rate));
     s.correlationAlpha=-std::expm1(-1/(0.015*rate));
     const double wn=2*pi*8/rate, trackingWn=2*pi*2.5/rate;
@@ -155,8 +156,11 @@ std::span<const float> EcssDemod::process(std::span<const IqSample> input) {
         // Second-order PLL. Carrier extraction follows the NCO so steady-state
         // phase is not biased by the frequency-dependent coarse filter delay.
         auto baseband=sample*std::polar(1.f,static_cast<float>(-s.phase));
-        s.carrier1+=static_cast<float>(s.carrierAlpha)*(baseband-s.carrier1);
-        s.carrier2+=static_cast<float>(s.carrierAlpha)*(s.carrier1-s.carrier2);
+        // Keep acquisition wide for large carrier offsets; once locked, a
+        // narrower filter reduces near-carrier modulation and interference.
+        const auto alpha=s.locked?s.trackingCarrierAlpha:s.carrierAlpha;
+        s.carrier1+=static_cast<float>(alpha)*(baseband-s.carrier1);
+        s.carrier2+=static_cast<float>(alpha)*(s.carrier1-s.carrier2);
         const double magnitude=std::abs(s.carrier2);
         const double error=std::arg(s.carrier2);
         s.phaseQuality+=s.metricAlpha*(std::cos(error)-s.phaseQuality);
