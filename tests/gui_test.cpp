@@ -70,6 +70,28 @@ private slots:
         QSettings::setPath(QSettings::IniFormat,QSettings::SystemScope,config_.path()+QStringLiteral("/system"));
     }
     void init() {QSettings settings;settings.clear();settings.sync();}
+    void backendErrorTranslations() {
+        const QString source = QStringLiteral("No DC-free offset fits the IQ band and receiver tuning range");
+        const QString vendor = QStringLiteral("vendor driver: opaque failure 42");
+        QCOMPARE(qw::translateBackendMessage(source), source);
+        const auto directory = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations"));
+        for (const auto* language : {"ja", "de", "fr"}) {
+            QTranslator translator;
+            if (!translator.load(QDir(directory).filePath(QStringLiteral("quadrawave_") + QLatin1String(language) + QStringLiteral(".qm")))) continue;
+            const auto translated = translator.translate("BackendErrors", source.toUtf8().constData());
+            QVERIFY2(!translated.isEmpty() && translated != source, language);
+            QCoreApplication::installTranslator(&translator);
+            const auto actual = qw::translateBackendMessage(source);
+            const auto unknown = qw::translateBackendMessage(vendor);
+            const auto combined = qw::translateBackendMessage(QStringLiteral("IQ offset not applied: ") + source + QLatin1Char('\n') + vendor);
+            QCoreApplication::removeTranslator(&translator);
+            QCOMPARE(actual, translated);
+            QCOMPARE(unknown, vendor);
+            QVERIFY2(combined.contains(translated), language);
+            QVERIFY2(combined.endsWith(vendor), language);
+            QVERIFY2(!combined.startsWith(QStringLiteral("IQ offset not applied")), language);
+        }
+    }
     void controls() {
         qw::MainWindow window;
         const auto menus=window.menuBar()->actions();

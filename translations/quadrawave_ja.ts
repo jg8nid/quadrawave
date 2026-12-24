@@ -1469,4 +1469,415 @@ Step: %4 Hz · Origin: %5 Hz</source>
         <translation>IQウォーターフォール待機中</translation>
     </message>
 </context>
+<context>
+    <name>BackendErrors</name>
+    <message>
+        <source>No DC-free offset fits the IQ band and receiver tuning range</source>
+        <translation>IQ帯域と受信機の同調範囲内に、DCを避けるオフセットを設定できません</translation>
+    </message>
+    <message>
+        <source>Enter a finite, non-negative receive frequency</source>
+        <translation>有限の0以上の受信周波数を入力してください</translation>
+    </message>
+    <message>
+        <source>The receiver cannot center its IQ band on this frequency</source>
+        <translation>この周波数をIQ帯域の中央にできません</translation>
+    </message>
+    <message>
+        <source>Receive frequency is outside the usable IQ band and supported tuning ranges</source>
+        <translation>受信周波数が使用可能なIQ帯域および同調範囲外です</translation>
+    </message>
+    <message>
+        <source>Invalid offset or unavailable IQ bandwidth</source>
+        <translation>オフセットが不正か、IQ帯域幅を取得できません</translation>
+    </message>
+    <message>
+        <source>Fixed offset does not keep the passband inside the IQ band</source>
+        <translation>固定オフセットでは通過帯域がIQ帯域内に収まりません</translation>
+    </message>
+    <message>
+        <source>Offset IQ center is outside the receiver tuning range</source>
+        <translation>オフセット後のIQ中心周波数が受信機の同調範囲外です</translation>
+    </message>
+    <message>
+        <source>Requested receive frequency is outside the read-back IQ band</source>
+        <translation>指定された受信周波数は取得したIQ帯域の範囲外です</translation>
+    </message>
+    <message>
+        <source>Cannot validate read-back IQ offset</source>
+        <translation>取得したIQオフセットを検証できません</translation>
+    </message>
+    <message>
+        <source>Read-back IQ center does not satisfy the IQ bandwidth or automatic DC guard</source>
+        <translation>取得したIQ中心周波数はIQ帯域幅または自動DC保護の条件を満たしません</translation>
+    </message>
+    <message>
+        <source>IQ offset not applied</source>
+        <translation>IQオフセットを適用できませんでした</translation>
+    </message>
+    <message>
+        <source>No open device</source>
+        <translation>開いているデバイスがありません</translation>
+    </message>
+    <message>
+        <source>Unknown device error</source>
+        <translation>不明なデバイスエラー</translation>
+    </message>
+    <message>
+        <source>Unknown demodulation error</source>
+        <translation>不明な復調エラー</translation>
+    </message>
+    <message>
+        <source>Unknown IQ stream error</source>
+        <translation>不明なIQストリームエラー</translation>
+    </message>
+    <message>
+        <source>A device command is already queued</source>
+        <translation>デバイスへのコマンドが既に待機中です</translation>
+    </message>
+    <message>
+        <source>IQ center and a valid sample rate are required</source>
+        <translation>IQ中心周波数と有効なサンプリングレートが必要です</translation>
+    </message>
+    <message>
+        <source>Unexpected end of RX stream</source>
+        <translation>受信ストリームが予期せず終了しました</translation>
+    </message>
+    <message>
+        <source>RX stream ended unexpectedly</source>
+        <translation>受信ストリームが予期せず終了しました</translation>
+    </message>
+    <message>
+        <source>Invalid IQ block size</source>
+        <translation>IQブロックサイズが不正です</translation>
+    </message>
+    <message>
+        <source>Stop SigMF recording before changing this receiver setting</source>
+        <translation>この受信設定を変更する前にSigMF記録を停止してください</translation>
+    </message>
+    <message>
+        <source>Detach the receiver before opening SigMF</source>
+        <translation>SigMFを開く前に受信機を切断してください</translation>
+    </message>
+    <message>
+        <source>No SigMF receiver attached</source>
+        <translation>SigMF受信機が接続されていません</translation>
+    </message>
+    <message>
+        <source>Recording from SigMF playback is not supported</source>
+        <translation>SigMF再生からの記録には対応していません</translation>
+    </message>
+    <message>
+        <source>Recording is already active or finalizing</source>
+        <translation>記録中または記録の終了処理中です</translation>
+    </message>
+    <message>
+        <source>Select a recording directory</source>
+        <translation>記録先ディレクトリを選択してください</translation>
+    </message>
+    <message>
+        <source>IQ stream is not active; close and reopen the receiver</source>
+        <translation>IQストリームが停止しています。受信機を閉じて開き直してください</translation>
+    </message>
+    <message>
+        <source>Invalid IQ recording format</source>
+        <translation>IQ記録形式が不正です</translation>
+    </message>
+    <message>
+        <source>Start demodulation before recording audio</source>
+        <translation>音声を記録する前に復調を開始してください</translation>
+    </message>
+    <message>
+        <source>Audio recording is already active or finalizing</source>
+        <translation>音声記録中または終了処理中です</translation>
+    </message>
+    <message>
+        <source>Demodulation is not active</source>
+        <translation>復調は動作していません</translation>
+    </message>
+    <message>
+        <source>No active IQ stream</source>
+        <translation>動作中のIQストリームがありません</translation>
+    </message>
+    <message>
+        <source>Invalid demodulation passband</source>
+        <translation>復調の通過帯域が不正です</translation>
+    </message>
+    <message>
+        <source>NBFM requires at least 32 kS/s of IQ</source>
+        <translation>NFMには32 kS/s以上のIQが必要です</translation>
+    </message>
+    <message>
+        <source>CW requires at least 16 kS/s of IQ</source>
+        <translation>CWには16 kS/s以上のIQが必要です</translation>
+    </message>
+    <message>
+        <source>BC FM requires at least 200 kS/s of IQ</source>
+        <translation>WFMには200 kS/s以上のIQが必要です</translation>
+    </message>
+    <message>
+        <source>Invalid FM de-emphasis</source>
+        <translation>FMディエンファシスが不正です</translation>
+    </message>
+    <message>
+        <source>Stop SigMF recording before changing the IQ center</source>
+        <translation>IQ中心周波数を変更する前にSigMF記録を停止してください</translation>
+    </message>
+    <message>
+        <source>Demodulation passband is outside the usable IQ band</source>
+        <translation>復調の通過帯域が使用可能なIQ帯域外です</translation>
+    </message>
+    <message>
+        <source>ECSS demodulation is not active</source>
+        <translation>ECSS復調は動作していません</translation>
+    </message>
+    <message>
+        <source>Invalid ECSS sideband</source>
+        <translation>ECSS側波帯が不正です</translation>
+    </message>
+    <message>
+        <source>BC FM demodulation is not active</source>
+        <translation>WFM復調は動作していません</translation>
+    </message>
+    <message>
+        <source>Close the device before scanning</source>
+        <translation>検索する前にデバイスを閉じてください</translation>
+    </message>
+    <message>
+        <source>A device is already open</source>
+        <translation>デバイスは既に開いています</translation>
+    </message>
+    <message>
+        <source>No receive frequency is known</source>
+        <translation>受信周波数が不明です</translation>
+    </message>
+    <message>
+        <source>Sample rate is too low for the bookmark demodulation mode</source>
+        <translation>ブックマークの復調モードに対してサンプリングレートが低すぎます</translation>
+    </message>
+    <message>
+        <source>Select a .sigmf-meta or .sigmf-data file</source>
+        <translation>.sigmf-metaまたは.sigmf-dataファイルを選択してください</translation>
+    </message>
+    <message>
+        <source>Invalid SigMF receiver</source>
+        <translation>SigMF受信機が不正です</translation>
+    </message>
+    <message>
+        <source>Cannot open SigMF metadata</source>
+        <translation>SigMFメタデータを開けません</translation>
+    </message>
+    <message>
+        <source>Cannot open SigMF data</source>
+        <translation>SigMFデータを開けません</translation>
+    </message>
+    <message>
+        <source>SigMF metadata is too large</source>
+        <translation>SigMFメタデータが大きすぎます</translation>
+    </message>
+    <message>
+        <source>Invalid SigMF JSON metadata</source>
+        <translation>SigMFのJSONメタデータが不正です</translation>
+    </message>
+    <message>
+        <source>Unsupported SigMF datatype (requires cf32_le, ci16_le or ci8)</source>
+        <translation>未対応のSigMFデータ型です（cf32_le、ci16_le、ci8に対応）</translation>
+    </message>
+    <message>
+        <source>Unsupported SigMF layout (requires one channel and one capture)</source>
+        <translation>未対応のSigMF構成です（1チャンネル・1キャプチャが必要）</translation>
+    </message>
+    <message>
+        <source>Unsupported SigMF capture offset or header</source>
+        <translation>未対応のSigMFキャプチャオフセットまたはヘッダです</translation>
+    </message>
+    <message>
+        <source>Invalid SigMF sample rate or center frequency</source>
+        <translation>SigMFのサンプリングレートまたは中心周波数が不正です</translation>
+    </message>
+    <message>
+        <source>Invalid SigMF data length</source>
+        <translation>SigMFデータ長が不正です</translation>
+    </message>
+    <message>
+        <source>SigMF has one RX channel</source>
+        <translation>SigMFの受信チャンネルは1つです</translation>
+    </message>
+    <message>
+        <source>No SigMF file attached</source>
+        <translation>SigMFファイルが接続されていません</translation>
+    </message>
+    <message>
+        <source>SigMF receiver settings are read-only</source>
+        <translation>SigMF受信機の設定は読み取り専用です</translation>
+    </message>
+    <message>
+        <source>SigMF center frequency is fixed</source>
+        <translation>SigMFの中心周波数は固定されています</translation>
+    </message>
+    <message>
+        <source>Cannot rewind SigMF data</source>
+        <translation>SigMFデータを巻き戻せません</translation>
+    </message>
+    <message>
+        <source>SigMF stream is not active</source>
+        <translation>SigMFストリームは動作していません</translation>
+    </message>
+    <message>
+        <source>SigMF data was truncated or could not be read</source>
+        <translation>SigMFデータが途中で切れているか、読み取れません</translation>
+    </message>
+    <message>
+        <source>Recording queue full; stopped before dropping samples</source>
+        <translation>記録キューが満杯のため、サンプルの欠落前に記録を停止しました</translation>
+    </message>
+    <message>
+        <source>Recording directory does not exist</source>
+        <translation>記録先ディレクトリが存在しません</translation>
+    </message>
+    <message>
+        <source>Audio recording directory does not exist</source>
+        <translation>音声記録先ディレクトリが存在しません</translation>
+    </message>
+    <message>
+        <source>Cannot create audio recording</source>
+        <translation>音声記録ファイルを作成できません</translation>
+    </message>
+    <message>
+        <source>Audio recording queue overflow or channel mismatch</source>
+        <translation>音声記録キューのあふれ、またはチャンネル数の不一致です</translation>
+    </message>
+    <message>
+        <source>WAV file size limit reached</source>
+        <translation>WAVファイルのサイズ上限に達しました</translation>
+    </message>
+    <message>
+        <source>WAV write error</source>
+        <translation>WAV書き込みエラー</translation>
+    </message>
+    <message>
+        <source>Cannot write WAV header</source>
+        <translation>WAVヘッダを書き込めません</translation>
+    </message>
+    <message>
+        <source>Cannot finalize WAV header</source>
+        <translation>WAVヘッダの終了処理ができません</translation>
+    </message>
+    <message>
+        <source>Cannot finalize SigMF data file</source>
+        <translation>SigMFデータファイルの終了処理ができません</translation>
+    </message>
+    <message>
+        <source>Unknown recording error</source>
+        <translation>不明な記録エラー</translation>
+    </message>
+    <message>
+        <source>No IQ samples recorded</source>
+        <translation>IQサンプルが記録されていません</translation>
+    </message>
+    <message>
+        <source>Hardware timestamp discontinuity</source>
+        <translation>ハードウェアのタイムスタンプが不連続です</translation>
+    </message>
+    <message>
+        <source>Hardware overflow after block</source>
+        <translation>ブロック後にハードウェアオーバーフローが発生しました</translation>
+    </message>
+    <message>
+        <source>Hardware data corruption</source>
+        <translation>ハードウェアデータが破損しています</translation>
+    </message>
+    <message>
+        <source>Open IQ recording</source>
+        <translation>IQ記録ファイルを開けません</translation>
+    </message>
+    <message>
+        <source>Write IQ recording</source>
+        <translation>IQ記録ファイルに書き込めません</translation>
+    </message>
+    <message>
+        <source>Flush IQ recording</source>
+        <translation>IQ記録ファイルをフラッシュできません</translation>
+    </message>
+    <message>
+        <source>Close IQ recording</source>
+        <translation>IQ記録ファイルを閉じられません</translation>
+    </message>
+    <message>
+        <source>Open SigMF metadata</source>
+        <translation>SigMFメタデータを開けません</translation>
+    </message>
+    <message>
+        <source>Write SigMF metadata</source>
+        <translation>SigMFメタデータを書き込めません</translation>
+    </message>
+    <message>
+        <source>Finalize SigMF metadata</source>
+        <translation>SigMFメタデータの終了処理ができません</translation>
+    </message>
+    <message>
+        <source>Cannot connect to audio server</source>
+        <translation>音声サーバに接続できません</translation>
+    </message>
+    <message>
+        <source>Audio server connection failed</source>
+        <translation>音声サーバへの接続に失敗しました</translation>
+    </message>
+    <message>
+        <source>Audio stream disconnected</source>
+        <translation>音声ストリームが切断されました</translation>
+    </message>
+    <message>
+        <source>Cannot connect audio output</source>
+        <translation>音声出力に接続できません</translation>
+    </message>
+    <message>
+        <source>Cannot write audio stream</source>
+        <translation>音声ストリームに書き込めません</translation>
+    </message>
+    <message>
+        <source>SoapySDR could not open this device</source>
+        <translation>SoapySDRがこのデバイスを開けませんでした</translation>
+    </message>
+    <message>
+        <source>This device has no RX channels</source>
+        <translation>このデバイスには受信チャンネルがありません</translation>
+    </message>
+    <message>
+        <source>Cannot start RX stream</source>
+        <translation>受信ストリームを開始できません</translation>
+    </message>
+    <message>
+        <source>RX stream is not active</source>
+        <translation>受信ストリームは動作していません</translation>
+    </message>
+    <message>
+        <source>Driver returned an invalid IQ sample count</source>
+        <translation>ドライバが不正なIQサンプル数を返しました</translation>
+    </message>
+    <message>
+        <source>Value outside supported ranges</source>
+        <translation>値が対応範囲外です</translation>
+    </message>
+    <message>
+        <source>Invalid numeric setting</source>
+        <translation>数値設定が不正です</translation>
+    </message>
+    <message>
+        <source>Invalid boolean setting</source>
+        <translation>真偽値の設定が不正です</translation>
+    </message>
+    <message>
+        <source>Value is not an available option</source>
+        <translation>選択できない値です</translation>
+    </message>
+    <message>
+        <source>Expected an integer</source>
+        <translation>整数を入力してください</translation>
+    </message>
+    <message>
+        <source>System audio output is not implemented on this build; select Null output</source>
+        <translation>このビルドではシステム音声出力に対応していません。Null出力を選択してください</translation>
+    </message>
+</context>
 </TS>
