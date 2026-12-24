@@ -1766,4 +1766,415 @@ Pas : %4 Hz · Origine : %5 Hz</translation>
             <translation>En attente du spectrogramme IQ</translation>
         </message>
     </context>
+<context>
+    <name>BackendErrors</name>
+    <message>
+        <source>No DC-free offset fits the IQ band and receiver tuning range</source>
+        <translation>Aucun décalage sans composante continue ne tient dans la bande IQ et la plage d’accord</translation>
+    </message>
+    <message>
+        <source>Enter a finite, non-negative receive frequency</source>
+        <translation>Saisissez une fréquence de réception finie et positive ou nulle</translation>
+    </message>
+    <message>
+        <source>The receiver cannot center its IQ band on this frequency</source>
+        <translation>Le récepteur ne peut pas centrer la bande IQ sur cette fréquence</translation>
+    </message>
+    <message>
+        <source>Receive frequency is outside the usable IQ band and supported tuning ranges</source>
+        <translation>La fréquence de réception est hors de la bande IQ utilisable et de la plage d’accord</translation>
+    </message>
+    <message>
+        <source>Invalid offset or unavailable IQ bandwidth</source>
+        <translation>Décalage invalide ou bande passante IQ indisponible</translation>
+    </message>
+    <message>
+        <source>Fixed offset does not keep the passband inside the IQ band</source>
+        <translation>Le décalage fixe ne maintient pas la bande passante dans la bande IQ</translation>
+    </message>
+    <message>
+        <source>Offset IQ center is outside the receiver tuning range</source>
+        <translation>La fréquence centrale IQ décalée est hors de la plage d’accord</translation>
+    </message>
+    <message>
+        <source>Requested receive frequency is outside the read-back IQ band</source>
+        <translation>La fréquence demandée est hors de la bande IQ effective</translation>
+    </message>
+    <message>
+        <source>Cannot validate read-back IQ offset</source>
+        <translation>Impossible de vérifier le décalage IQ effectif</translation>
+    </message>
+    <message>
+        <source>Read-back IQ center does not satisfy the IQ bandwidth or automatic DC guard</source>
+        <translation>La fréquence centrale IQ effective ne respecte pas la bande passante ou la protection CC automatique</translation>
+    </message>
+    <message>
+        <source>IQ offset not applied</source>
+        <translation>Décalage IQ non appliqué</translation>
+    </message>
+    <message>
+        <source>No open device</source>
+        <translation>Aucun périphérique ouvert</translation>
+    </message>
+    <message>
+        <source>Unknown device error</source>
+        <translation>Erreur de périphérique inconnue</translation>
+    </message>
+    <message>
+        <source>Unknown demodulation error</source>
+        <translation>Erreur de démodulation inconnue</translation>
+    </message>
+    <message>
+        <source>Unknown IQ stream error</source>
+        <translation>Erreur de flux IQ inconnue</translation>
+    </message>
+    <message>
+        <source>A device command is already queued</source>
+        <translation>Une commande de périphérique est déjà en attente</translation>
+    </message>
+    <message>
+        <source>IQ center and a valid sample rate are required</source>
+        <translation>La fréquence centrale IQ et un taux d’échantillonnage valide sont requis</translation>
+    </message>
+    <message>
+        <source>Unexpected end of RX stream</source>
+        <translation>Le flux de réception s’est terminé de façon inattendue</translation>
+    </message>
+    <message>
+        <source>RX stream ended unexpectedly</source>
+        <translation>Le flux de réception s’est terminé de façon inattendue</translation>
+    </message>
+    <message>
+        <source>Invalid IQ block size</source>
+        <translation>Taille de bloc IQ invalide</translation>
+    </message>
+    <message>
+        <source>Stop SigMF recording before changing this receiver setting</source>
+        <translation>Arrêtez l’enregistrement SigMF avant de modifier ce réglage</translation>
+    </message>
+    <message>
+        <source>Detach the receiver before opening SigMF</source>
+        <translation>Déconnectez le récepteur avant d’ouvrir SigMF</translation>
+    </message>
+    <message>
+        <source>No SigMF receiver attached</source>
+        <translation>Aucun récepteur SigMF connecté</translation>
+    </message>
+    <message>
+        <source>Recording from SigMF playback is not supported</source>
+        <translation>L’enregistrement depuis une lecture SigMF n’est pas pris en charge</translation>
+    </message>
+    <message>
+        <source>Recording is already active or finalizing</source>
+        <translation>Un enregistrement est en cours ou en cours de finalisation</translation>
+    </message>
+    <message>
+        <source>Select a recording directory</source>
+        <translation>Sélectionnez un dossier d’enregistrement</translation>
+    </message>
+    <message>
+        <source>IQ stream is not active; close and reopen the receiver</source>
+        <translation>Le flux IQ est inactif ; fermez et rouvrez le récepteur</translation>
+    </message>
+    <message>
+        <source>Invalid IQ recording format</source>
+        <translation>Format d’enregistrement IQ invalide</translation>
+    </message>
+    <message>
+        <source>Start demodulation before recording audio</source>
+        <translation>Démarrez la démodulation avant l’enregistrement audio</translation>
+    </message>
+    <message>
+        <source>Audio recording is already active or finalizing</source>
+        <translation>Un enregistrement audio est en cours ou en cours de finalisation</translation>
+    </message>
+    <message>
+        <source>Demodulation is not active</source>
+        <translation>La démodulation n’est pas active</translation>
+    </message>
+    <message>
+        <source>No active IQ stream</source>
+        <translation>Aucun flux IQ actif</translation>
+    </message>
+    <message>
+        <source>Invalid demodulation passband</source>
+        <translation>Bande passante de démodulation invalide</translation>
+    </message>
+    <message>
+        <source>NBFM requires at least 32 kS/s of IQ</source>
+        <translation>La NFM nécessite au moins 32 kS/s IQ</translation>
+    </message>
+    <message>
+        <source>CW requires at least 16 kS/s of IQ</source>
+        <translation>La CW nécessite au moins 16 kS/s IQ</translation>
+    </message>
+    <message>
+        <source>BC FM requires at least 200 kS/s of IQ</source>
+        <translation>La WFM nécessite au moins 200 kS/s IQ</translation>
+    </message>
+    <message>
+        <source>Invalid FM de-emphasis</source>
+        <translation>Désaccentuation FM invalide</translation>
+    </message>
+    <message>
+        <source>Stop SigMF recording before changing the IQ center</source>
+        <translation>Arrêtez l’enregistrement SigMF avant de modifier la fréquence centrale IQ</translation>
+    </message>
+    <message>
+        <source>Demodulation passband is outside the usable IQ band</source>
+        <translation>La bande de démodulation est hors de la bande IQ utilisable</translation>
+    </message>
+    <message>
+        <source>ECSS demodulation is not active</source>
+        <translation>La démodulation ECSS n’est pas active</translation>
+    </message>
+    <message>
+        <source>Invalid ECSS sideband</source>
+        <translation>Bande latérale ECSS invalide</translation>
+    </message>
+    <message>
+        <source>BC FM demodulation is not active</source>
+        <translation>La démodulation WFM n’est pas active</translation>
+    </message>
+    <message>
+        <source>Close the device before scanning</source>
+        <translation>Fermez le périphérique avant la recherche</translation>
+    </message>
+    <message>
+        <source>A device is already open</source>
+        <translation>Un périphérique est déjà ouvert</translation>
+    </message>
+    <message>
+        <source>No receive frequency is known</source>
+        <translation>La fréquence de réception est inconnue</translation>
+    </message>
+    <message>
+        <source>Sample rate is too low for the bookmark demodulation mode</source>
+        <translation>Le taux d’échantillonnage est trop faible pour le mode de démodulation du signet</translation>
+    </message>
+    <message>
+        <source>Select a .sigmf-meta or .sigmf-data file</source>
+        <translation>Sélectionnez un fichier .sigmf-meta ou .sigmf-data</translation>
+    </message>
+    <message>
+        <source>Invalid SigMF receiver</source>
+        <translation>Récepteur SigMF invalide</translation>
+    </message>
+    <message>
+        <source>Cannot open SigMF metadata</source>
+        <translation>Impossible d’ouvrir les métadonnées SigMF</translation>
+    </message>
+    <message>
+        <source>Cannot open SigMF data</source>
+        <translation>Impossible d’ouvrir les données SigMF</translation>
+    </message>
+    <message>
+        <source>SigMF metadata is too large</source>
+        <translation>Les métadonnées SigMF sont trop volumineuses</translation>
+    </message>
+    <message>
+        <source>Invalid SigMF JSON metadata</source>
+        <translation>Métadonnées JSON SigMF invalides</translation>
+    </message>
+    <message>
+        <source>Unsupported SigMF datatype (requires cf32_le, ci16_le or ci8)</source>
+        <translation>Type SigMF non pris en charge (cf32_le, ci16_le ou ci8 requis)</translation>
+    </message>
+    <message>
+        <source>Unsupported SigMF layout (requires one channel and one capture)</source>
+        <translation>Structure SigMF non prise en charge (un canal et une capture requis)</translation>
+    </message>
+    <message>
+        <source>Unsupported SigMF capture offset or header</source>
+        <translation>Décalage de capture ou en-tête SigMF non pris en charge</translation>
+    </message>
+    <message>
+        <source>Invalid SigMF sample rate or center frequency</source>
+        <translation>Taux d’échantillonnage ou fréquence centrale SigMF invalide</translation>
+    </message>
+    <message>
+        <source>Invalid SigMF data length</source>
+        <translation>Longueur des données SigMF invalide</translation>
+    </message>
+    <message>
+        <source>SigMF has one RX channel</source>
+        <translation>SigMF comporte un seul canal de réception</translation>
+    </message>
+    <message>
+        <source>No SigMF file attached</source>
+        <translation>Aucun fichier SigMF connecté</translation>
+    </message>
+    <message>
+        <source>SigMF receiver settings are read-only</source>
+        <translation>Les réglages du récepteur SigMF sont en lecture seule</translation>
+    </message>
+    <message>
+        <source>SigMF center frequency is fixed</source>
+        <translation>La fréquence centrale SigMF est fixe</translation>
+    </message>
+    <message>
+        <source>Cannot rewind SigMF data</source>
+        <translation>Impossible de revenir au début des données SigMF</translation>
+    </message>
+    <message>
+        <source>SigMF stream is not active</source>
+        <translation>Le flux SigMF n’est pas actif</translation>
+    </message>
+    <message>
+        <source>SigMF data was truncated or could not be read</source>
+        <translation>Les données SigMF sont tronquées ou illisibles</translation>
+    </message>
+    <message>
+        <source>Recording queue full; stopped before dropping samples</source>
+        <translation>File d’enregistrement pleine ; arrêt avant perte d’échantillons</translation>
+    </message>
+    <message>
+        <source>Recording directory does not exist</source>
+        <translation>Le dossier d’enregistrement n’existe pas</translation>
+    </message>
+    <message>
+        <source>Audio recording directory does not exist</source>
+        <translation>Le dossier d’enregistrement audio n’existe pas</translation>
+    </message>
+    <message>
+        <source>Cannot create audio recording</source>
+        <translation>Impossible de créer le fichier d’enregistrement audio</translation>
+    </message>
+    <message>
+        <source>Audio recording queue overflow or channel mismatch</source>
+        <translation>File d’enregistrement audio saturée ou nombre de canaux incorrect</translation>
+    </message>
+    <message>
+        <source>WAV file size limit reached</source>
+        <translation>La limite de taille du fichier WAV est atteinte</translation>
+    </message>
+    <message>
+        <source>WAV write error</source>
+        <translation>Erreur d’écriture WAV</translation>
+    </message>
+    <message>
+        <source>Cannot write WAV header</source>
+        <translation>Impossible d’écrire l’en-tête WAV</translation>
+    </message>
+    <message>
+        <source>Cannot finalize WAV header</source>
+        <translation>Impossible de finaliser l’en-tête WAV</translation>
+    </message>
+    <message>
+        <source>Cannot finalize SigMF data file</source>
+        <translation>Impossible de finaliser le fichier de données SigMF</translation>
+    </message>
+    <message>
+        <source>Unknown recording error</source>
+        <translation>Erreur d’enregistrement inconnue</translation>
+    </message>
+    <message>
+        <source>No IQ samples recorded</source>
+        <translation>Aucun échantillon IQ enregistré</translation>
+    </message>
+    <message>
+        <source>Hardware timestamp discontinuity</source>
+        <translation>Discontinuité de l’horodatage matériel</translation>
+    </message>
+    <message>
+        <source>Hardware overflow after block</source>
+        <translation>Débordement matériel après le bloc</translation>
+    </message>
+    <message>
+        <source>Hardware data corruption</source>
+        <translation>Données matérielles corrompues</translation>
+    </message>
+    <message>
+        <source>Open IQ recording</source>
+        <translation>Ouverture de l’enregistrement IQ</translation>
+    </message>
+    <message>
+        <source>Write IQ recording</source>
+        <translation>Écriture de l’enregistrement IQ</translation>
+    </message>
+    <message>
+        <source>Flush IQ recording</source>
+        <translation>Vidage de l’enregistrement IQ</translation>
+    </message>
+    <message>
+        <source>Close IQ recording</source>
+        <translation>Fermeture de l’enregistrement IQ</translation>
+    </message>
+    <message>
+        <source>Open SigMF metadata</source>
+        <translation>Ouverture des métadonnées SigMF</translation>
+    </message>
+    <message>
+        <source>Write SigMF metadata</source>
+        <translation>Écriture des métadonnées SigMF</translation>
+    </message>
+    <message>
+        <source>Finalize SigMF metadata</source>
+        <translation>Finalisation des métadonnées SigMF</translation>
+    </message>
+    <message>
+        <source>Cannot connect to audio server</source>
+        <translation>Impossible de se connecter au serveur audio</translation>
+    </message>
+    <message>
+        <source>Audio server connection failed</source>
+        <translation>Échec de connexion au serveur audio</translation>
+    </message>
+    <message>
+        <source>Audio stream disconnected</source>
+        <translation>Flux audio déconnecté</translation>
+    </message>
+    <message>
+        <source>Cannot connect audio output</source>
+        <translation>Impossible de connecter la sortie audio</translation>
+    </message>
+    <message>
+        <source>Cannot write audio stream</source>
+        <translation>Impossible d’écrire dans le flux audio</translation>
+    </message>
+    <message>
+        <source>SoapySDR could not open this device</source>
+        <translation>SoapySDR n’a pas pu ouvrir ce périphérique</translation>
+    </message>
+    <message>
+        <source>This device has no RX channels</source>
+        <translation>Ce périphérique ne possède aucun canal de réception</translation>
+    </message>
+    <message>
+        <source>Cannot start RX stream</source>
+        <translation>Impossible de démarrer le flux de réception</translation>
+    </message>
+    <message>
+        <source>RX stream is not active</source>
+        <translation>Le flux de réception n’est pas actif</translation>
+    </message>
+    <message>
+        <source>Driver returned an invalid IQ sample count</source>
+        <translation>Le pilote a renvoyé un nombre d’échantillons IQ invalide</translation>
+    </message>
+    <message>
+        <source>Value outside supported ranges</source>
+        <translation>Valeur hors des plages prises en charge</translation>
+    </message>
+    <message>
+        <source>Invalid numeric setting</source>
+        <translation>Réglage numérique invalide</translation>
+    </message>
+    <message>
+        <source>Invalid boolean setting</source>
+        <translation>Réglage booléen invalide</translation>
+    </message>
+    <message>
+        <source>Value is not an available option</source>
+        <translation>Cette valeur ne fait pas partie des options disponibles</translation>
+    </message>
+    <message>
+        <source>Expected an integer</source>
+        <translation>Un entier est requis</translation>
+    </message>
+    <message>
+        <source>System audio output is not implemented on this build; select Null output</source>
+        <translation>Cette version ne prend pas en charge la sortie audio système ; choisissez la sortie Null</translation>
+    </message>
+</context>
 </TS>

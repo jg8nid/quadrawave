@@ -1,4 +1,5 @@
 #include "ui_language.hpp"
+#include "backend_error_messages.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -20,6 +21,30 @@ bool validCatalogLanguage(const QString& code) {
 bool validLanguage(const QString& language) {
     return language == systemLanguage || validCatalogLanguage(language);
 }
+}
+
+QString translateBackendMessage(const QString& message) {
+    // Only translate application-owned text. Driver and OS details remain intact.
+    if (message.contains(QLatin1Char('\n'))) {
+        auto lines = message.split(QLatin1Char('\n'));
+        for (auto& line : lines) line = translateBackendMessage(line);
+        return lines.join(QLatin1Char('\n'));
+    }
+    for (const auto* source : backendErrorSources) {
+        const auto original = QString::fromUtf8(source);
+        if (message == original)
+            return QCoreApplication::translate("BackendErrors", source);
+    }
+    const auto separator = message.indexOf(QStringLiteral(": "));
+    if (separator >= 0) {
+        const auto prefix = message.left(separator);
+        for (const auto* source : backendErrorSources) {
+            if (prefix == QString::fromUtf8(source))
+                return QCoreApplication::translate("BackendErrors", source)
+                    + QStringLiteral(": ") + translateBackendMessage(message.mid(separator + 2));
+        }
+    }
+    return message;
 }
 
 QString translationsDirectory() {

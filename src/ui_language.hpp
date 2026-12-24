@@ -7,6 +7,7 @@ class QSettings;
 class QTranslator;
 
 namespace qw {
+QString translateBackendMessage(const QString& message);
 QString translationsDirectory();
 QString readUiLanguage(QSettings& settings);
 bool writeUiLanguage(QSettings& settings, const QString& language);

@@ -1756,21 +1756,21 @@ void MainWindow::receive(Reply reply) {
     renderTuning(reply.tuning);
     busy_ = false; renderStreamStatus(); refreshControls();
     QString message;
-    if (!reply.error.empty()) message = tr("Error: %1").arg(q(reply.error));
+    if (!reply.error.empty()) message = tr("Error: %1").arg(translateBackendMessage(q(reply.error)));
     if (opened_) {
         if (!message.isEmpty()) message += '\n';
         message += reply.device->playback ? tr("Attached: %1. Recorded IQ center and sample rate are fixed.").arg(q(reply.device->deviceName))
             : tr("Attached: %1. Settings are applied automatically and read back from the driver.").arg(q(reply.device->deviceName));
-        for (const auto& warning : reply.device->warnings) message += '\n' + q(warning);
+        for (const auto& warning : reply.device->warnings) message += '\n' + translateBackendMessage(q(warning));
     } else if (message.isEmpty()) {
         message = reply.devices.empty() ? tr("No receivers found. Check installed SoapySDR modules and device access.") : tr("Select a receiver and click Attach.");
     }
     notice_->setText(message);
     // Device errors and connection state remain visible when the dock is hidden.
-    mainError_->setText(reply.error.empty() ? QString{} : tr("Device error: %1").arg(q(reply.error)));
+    mainError_->setText(reply.error.empty() ? QString{} : tr("Device error: %1").arg(translateBackendMessage(q(reply.error))));
     mainError_->setVisible(!reply.error.empty());
     if(reply.error.empty() && reply.device) for(const auto& warning:reply.device->warnings)
-        if(warning.starts_with("IQ offset not applied:")) {mainError_->setText(q(warning));mainError_->show();break;}
+        if(warning.starts_with("IQ offset not applied:")) {mainError_->setText(translateBackendMessage(q(warning)));mainError_->show();break;}
     QString connection = opened_ ? q(reply.device->deviceName) : tr("No receiver attached");
     if (opened_ && reply.device->tuning.sampleRateHz && std::isfinite(*reply.device->tuning.sampleRateHz) && *reply.device->tuning.sampleRateHz > 0) {
         connection += QStringLiteral(" · ") + fixedDecimal(*reply.device->tuning.sampleRateHz / 1e6) + QStringLiteral(" MS/s");
@@ -1815,13 +1815,13 @@ void MainWindow::renderStreamStatus() {
     case RecordingPhase::Recording:audioText=tr("Recording audio");break;
     case RecordingPhase::Finalizing:audioText=tr("Finalizing recording…");break;
     case RecordingPhase::Completed:audioText=tr("Recording saved");break;
-    case RecordingPhase::Failed:audioText=tr("Recording stopped with error: %1").arg(q(audioRec.error));break;
+    case RecordingPhase::Failed:audioText=tr("Recording stopped with error: %1").arg(translateBackendMessage(q(audioRec.error)));break;
     }
     if(audioRec.phase!=RecordingPhase::Idle)audioText+=tr(" · %1 frames").arg(QLocale().toString(static_cast<qulonglong>(audioRec.samples)))+QStringLiteral("\n")+QDir::toNativeSeparators(q(audioRec.basePath));
     setDisplayText(audioRecordingStatusLabel_,audioText);
     demodRunning_=state.demodRequested && state.demod.error.empty();
     updateSpectrumPassband(demodRunning_ && state.demod.active?&state.demod:nullptr);
-    if(!state.demod.error.empty()) demodStatus_->setText(tr("Demodulation error: %1").arg(q(state.demod.error)));
+    if(!state.demod.error.empty()) demodStatus_->setText(tr("Demodulation error: %1").arg(translateBackendMessage(q(state.demod.error))));
     else if(state.demod.active) {
         QString message;
         if(state.demod.mode==DemodMode::AM) message=tr("AM · 48 kHz mono");
@@ -1881,7 +1881,7 @@ void MainWindow::renderStreamStatus() {
     case RecordingPhase::Recording: recordingText = tr("Recording IQ"); break;
     case RecordingPhase::Finalizing: recordingText = tr("Finalizing recording…"); break;
     case RecordingPhase::Completed: recordingText = tr("Recording saved"); break;
-    case RecordingPhase::Failed: recordingText = tr("Recording stopped with error: %1").arg(q(rec.error)); break;
+    case RecordingPhase::Failed: recordingText = tr("Recording stopped with error: %1").arg(translateBackendMessage(q(rec.error))); break;
     }
     if (rec.phase != RecordingPhase::Idle) {
         recordingText += tr(" · %1 samples · %2 MiB")
@@ -1890,7 +1890,7 @@ void MainWindow::renderStreamStatus() {
         recordingText += QStringLiteral("\n") + QDir::toNativeSeparators(q(rec.basePath));
     }
     setDisplayText(recordingStatusLabel_,recordingText);
-    if (!state.error.empty()) iqStatus_->setText(tr("Stream error: %1").arg(q(state.error)));
+    if (!state.error.empty()) iqStatus_->setText(tr("Stream error: %1").arg(translateBackendMessage(q(state.error))));
     else if (state.playbackEnded) iqStatus_->setText(tr("SigMF playback finished — restart from the File menu"));
     else if (state.active && deviceSnapshot_ && deviceSnapshot_->playback) {
         const auto rate=deviceSnapshot_->tuning.sampleRateHz.value_or(1.);
