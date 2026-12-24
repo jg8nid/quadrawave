@@ -293,6 +293,18 @@ DSP AGC: %6
 </context>
 <context>
     <name>qw::MainWindow</name>
+    <message>
+        <source>Application options</source>
+        <translation>アプリ設定</translation>
+    </message>
+    <message>
+        <source>Allow HF tuning below reported range</source>
+        <translation>通知範囲より下のHF同調を許可</translation>
+    </message>
+    <message>
+        <source>Allow RTL-SDR tuning below the driver-reported range. The device and driver must support HF reception.</source>
+        <translation>RTL-SDRでドライバの通知範囲より低い周波数への同調を許可します。HF受信に対応したデバイスとドライバが必要です。</translation>
+    </message>
     <message><source>Middle</source><translation>中速</translation></message>
     <message><source>Reset all settings…</source><translation>すべての設定をリセット…</translation></message>
     <message><source>Reset all settings</source><translation>すべての設定をリセット</translation></message>

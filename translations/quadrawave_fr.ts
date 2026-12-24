@@ -362,6 +362,18 @@ Squelch : %7%</translation>
     </context>
     <context>
         <name>qw::MainWindow</name>
+    <message>
+        <source>Application options</source>
+        <translation>Options de l’application</translation>
+    </message>
+    <message>
+        <source>Allow HF tuning below reported range</source>
+        <translation>Autoriser l’accord HF sous la plage indiquée</translation>
+    </message>
+    <message>
+        <source>Allow RTL-SDR tuning below the driver-reported range. The device and driver must support HF reception.</source>
+        <translation>Autorise l’accord RTL-SDR sous la plage indiquée par le pilote. Le périphérique et le pilote doivent prendre en charge la réception HF.</translation>
+    </message>
     <message><source>Middle</source><translation>Moyen</translation></message>
     <message><source>Reset all settings…</source><translation>Réinitialiser tous les réglages…</translation></message>
     <message><source>Reset all settings</source><translation>Réinitialiser tous les réglages</translation></message>

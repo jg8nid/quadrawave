@@ -2,6 +2,7 @@
 #include "device_setting_policy.hpp"
 #include "device_display_name.hpp"
 #include "soapy_stream_setup.hpp"
+#include "rtl_frequency_policy.hpp"
 #include <SoapySDR/Device.hpp>
 #include <SoapySDR/Constants.h>
 #include <SoapySDR/Formats.h>
@@ -54,6 +55,7 @@ class SoapyBackend final : public Backend {
     SoapySDR::Stream* stream_ = nullptr;
     std::size_t mtu_ = 0;
     bool streamFaulted_ = false;
+    bool allowHfTuning_ = false;
     std::string name_, driverKey_;
     DeviceSettingPolicy settingPolicy_;
     std::size_t channel_ = 0;
@@ -169,7 +171,7 @@ public:
             if(auto it=args.find("driver");it!=args.end()) driverKey_=it->second;
         }
         settingPolicy_=DeviceSettingPolicy::load(DeviceSettingPolicy::defaultPath());
-        name_ = std::move(name); channel_ = 0; device_ = std::move(next); streamFaulted_ = false;
+        name_ = std::move(name); channel_ = 0; device_ = std::move(next); streamFaulted_ = false; allowHfTuning_ = false;
     }
     ~SoapyBackend() override { try { stopStream(); } catch (...) {} }
     void close() override {
@@ -235,6 +237,14 @@ public:
         constexpr auto rx = SOAPY_SDR_RX;
         query(out, "Center frequency", [&] { out.tuning.centerHz = device_->getFrequency(rx, ch); });
         query(out, "Tuning ranges", [&] { out.tuning.centerRanges = ranges(device_->getFrequencyRange(rx, ch)); });
+        if (driverKey_ == "rtlsdr") {
+            extendRtlHfRange(driverKey_, allowHfTuning_, out.tuning.centerRanges);
+            Setting s; s.id = "app:allowHfTuning"; s.label = "Allow HF tuning below reported range";
+            s.description = "Allow RTL-SDR tuning below the driver-reported range. The device and driver must support HF reception.";
+            s.group = "Application options"; s.type = SettingType::Boolean;
+            s.value = allowHfTuning_ ? "true" : "false";
+            add(out, std::move(s), [this](const std::string& value) { allowHfTuning_ = value == "true"; });
+        }
         query(out, "IQ sample rate", [&] { out.tuning.sampleRateHz = device_->getSampleRate(rx, ch); });
         query(out, "IQ bandwidth", [&] { out.tuning.bandwidthHz = device_->getBandwidth(rx, ch); });
         query(out, "Sample rate", [&] {
@@ -301,6 +311,18 @@ public:
     }
     void setCenterFrequency(double hz) override {
         if (!device_) throw std::logic_error("No open device");
+        if (driverKey_ == "rtlsdr" && allowHfTuning_) {
+            const auto reported = device_->getFrequencyRange(SOAPY_SDR_RX, channel_, "RF");
+            if (!reported.empty()) {
+                const auto lowest = std::min_element(reported.begin(), reported.end(),
+                    [](const auto& a, const auto& b) { return a.minimum() < b.minimum(); });
+                if (hz < lowest->minimum()) {
+                    // Bypass the generic Soapy tuning algorithm, which clips to its reported RF range.
+                    device_->setFrequency(SOAPY_SDR_RX, channel_, "RF", hz);
+                    return;
+                }
+            }
+        }
         // Let the driver coordinate RF, LO and its internal DDC as appropriate.
         device_->setFrequency(SOAPY_SDR_RX, channel_, hz);
     }

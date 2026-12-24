@@ -362,6 +362,18 @@ Rauschsperre: %7%</translation>
     </context>
     <context>
         <name>qw::MainWindow</name>
+    <message>
+        <source>Application options</source>
+        <translation>Anwendungsoptionen</translation>
+    </message>
+    <message>
+        <source>Allow HF tuning below reported range</source>
+        <translation>HF-Abstimmung unterhalb des gemeldeten Bereichs erlauben</translation>
+    </message>
+    <message>
+        <source>Allow RTL-SDR tuning below the driver-reported range. The device and driver must support HF reception.</source>
+        <translation>Erlaubt die RTL-SDR-Abstimmung unterhalb des vom Treiber gemeldeten Bereichs. Gerät und Treiber müssen HF-Empfang unterstützen.</translation>
+    </message>
     <message><source>Middle</source><translation>Mittel</translation></message>
     <message><source>Reset all settings…</source><translation>Alle Einstellungen zurücksetzen…</translation></message>
     <message><source>Reset all settings</source><translation>Alle Einstellungen zurücksetzen</translation></message>

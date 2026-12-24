@@ -1924,7 +1924,7 @@ void MainWindow::renderSettings(const std::optional<Snapshot>& snapshot) {
         for (const auto& setting : snapshot->settings) {
             auto it = groups.find(setting.group);
             if (it == groups.end()) {
-                auto* group = new QGroupBox(q(setting.group), content);
+                auto* group = new QGroupBox(setting.group == "Application options" ? tr("Application options") : q(setting.group), content);
                 auto* form = new QFormLayout(group); form->setRowWrapPolicy(QFormLayout::WrapLongRows); layout->addWidget(group);
                 it = groups.emplace(setting.group, form).first;
             }
@@ -2034,11 +2034,13 @@ void MainWindow::renderSettings(const std::optional<Snapshot>& snapshot) {
                 });
             }
             auto tooltip = description(setting);
+            if (setting.id == "app:allowHfTuning")
+                tooltip = tr("Allow RTL-SDR tuning below the driver-reported range. The device and driver must support HF reception.");
             if (!tooltip.isEmpty()) tooltip += '\n';
             tooltip += setting.changePolicy == ChangePolicy::Live ? tr("Adjustable during IQ acquisition.") : tr("Automatically restarts IQ acquisition; unavailable while recording.");
             wrapper->setToolTip(tooltip);
             const auto units = displayUnits(setting);
-            const auto label=q(setting.label) + (units.isEmpty() ? QString{} : QStringLiteral(" (%1)").arg(units));
+            const auto label=(setting.id == "app:allowHfTuning" ? tr("Allow HF tuning below reported range") : q(setting.label)) + (units.isEmpty() ? QString{} : QStringLiteral(" (%1)").arg(units));
             if(wideSlider) { it->second->addRow(new QLabel(label,content)); it->second->addRow(wrapper); }
             else it->second->addRow(label,wrapper);
         }

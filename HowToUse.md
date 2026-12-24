@@ -12,6 +12,8 @@ This guide describes the English interface. The **Language** menu also offers Ja
 
 Device settings and the receive frequency are saved for identifiable receivers. A uniquely identified receiver that was still attached when Quadrawave closed can be reattached automatically at the next start. Demodulation and recording are not started automatically. When hardware automatic gain is switched off, Quadrawave restores the saved manual gain where available.
 
+For RTL-SDR devices, **Application options → Allow HF tuning below reported range** is an optional workaround for older SoapyRTLSDR modules that report an incorrect lower frequency limit. It is off by default. Enable it only when the receiver and its installed driver support the intended HF frequencies; for a V3, direct sampling must also be configured as required by its driver. The option does not enable an upconverter or direct sampling, and tuning success does not guarantee accurate reception. Verify reception at a known frequency.
+
 **File → Reset all settings…** resets application and saved device settings and restarts Quadrawave. Bookmarks and band plans are kept unless their respective deletion boxes are checked. Active reception and recordings stop; recorded files, exported backups, and any manually installed device-setting policy file are not deleted. Export settings, bookmarks, or band plans first if you need a backup.
 
 ## Tune and listen

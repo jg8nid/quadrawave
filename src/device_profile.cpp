@@ -18,7 +18,7 @@ QString channelKey(const std::string& id, std::size_t channel) {
 bool allowed(const Setting& setting) {
     return setting.presentation == Presentation::SampleRate || setting.presentation == Presentation::Bandwidth ||
         setting.presentation == Presentation::Gain || setting.id == "antenna" || setting.id == "agc" ||
-        setting.id.starts_with("device:") || setting.id.starts_with("channel:");
+        setting.id.starts_with("device:") || setting.id.starts_with("channel:") || setting.id == "app:allowHfTuning";
 }
 bool validValue(const Setting& setting,const QString& value) {
     if(setting.type==SettingType::Choice)
@@ -68,6 +68,8 @@ void restoreDeviceProfile(Backend& backend, Snapshot& snapshot, const std::strin
         snapshot = backend.snapshot();
         snapshot.warnings.insert(snapshot.warnings.end(), warnings.begin(), warnings.end());
     };
+    for (const auto& setting : snapshot.settings) if (setting.id == "app:allowHfTuning") apply(setting);
+    refresh();
     for (auto presentation : {Presentation::SampleRate, Presentation::Bandwidth}) {
         for (const auto& setting : snapshot.settings) if (setting.presentation == presentation) apply(setting);
         refresh();

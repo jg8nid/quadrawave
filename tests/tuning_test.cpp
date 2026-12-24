@@ -1,4 +1,5 @@
 #include "tuning_controller.hpp"
+#include "rtl_frequency_policy.hpp"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -12,6 +13,20 @@ template<class F> void rejects(F&& callback, const char* message) {
     throw std::runtime_error(message);
 }
 void cases() {
+    std::vector<qw::Range> rtlRanges{{24e6, 1764e6, 0}};
+    qw::extendRtlHfRange("rtlsdr", false, rtlRanges);
+    check(rtlRanges[0].minimum == 24e6, "HF override must default to disabled");
+    qw::extendRtlHfRange("other", true, rtlRanges);
+    check(rtlRanges[0].minimum == 24e6, "HF override must not affect other drivers");
+    qw::extendRtlHfRange("rtlsdr", true, rtlRanges);
+    check(rtlRanges[0].minimum == 0 && rtlRanges[0].maximum == 1764e6, "HF override must preserve upper limit");
+    qw::TuningController hfController;
+    hfController.synchronize({100e6, 2e6, std::nullopt, rtlRanges}, true);
+    check(hfController.plan(6.055e6).newCenterHz == 6.055e6, "enabled override must allow HF retuning");
+    rejects([&] { (void)hfController.plan(1800e6); }, "HF override must not remove upper limit");
+    std::vector<qw::Range> fixedRange{{24e6, 24e6, 0}};
+    qw::extendRtlHfRange("rtlsdr", true, fixedRange);
+    check(fixedRange[0].minimum == 24e6, "fixed frequency must remain fixed");
     qw::TuningController controller;
     qw::TuningCapabilities caps{100e6, 2e6, 1e6, {{50e6, 200e6, 1}}};
     controller.synchronize(caps, true);
