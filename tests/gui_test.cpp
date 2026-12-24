@@ -431,6 +431,35 @@ private slots:
         worker.setDspAgc(qw::DemodMode::AM,qw::DspAgcMode::Slow);
         QTRY_COMPARE(worker.streamStatus().demod.dspAgcMode,qw::DspAgcMode::Slow);
     }
+    void sigmfPlaybackIgnoresHardwareOffset() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        const auto base=dir.filePath(QStringLiteral("offset-test"));
+        QFile meta(base+QStringLiteral(".sigmf-meta"));QVERIFY(meta.open(QIODevice::WriteOnly));
+        meta.write(R"({"global":{"core:datatype":"ci8","core:sample_rate":192000},"captures":[{"core:sample_start":0,"core:frequency":6055000}]})");meta.close();
+        QFile data(base+QStringLiteral(".sigmf-data"));QVERIFY(data.open(QIODevice::WriteOnly));
+        const QByteArray samples(192000*2*15,'\0');QCOMPARE(data.write(samples),static_cast<qint64>(samples.size()));data.close();
+        std::optional<qw::Reply> reply;QObject receiver;
+        qw::DeviceWorker worker([&](qw::Reply result) {
+            QMetaObject::invokeMethod(&receiver,[&reply,result=std::move(result)]() mutable {reply=std::move(result);},Qt::QueuedConnection);
+        });
+        worker.submit({qw::Operation::OpenSigmf,0,{},(base+QStringLiteral(".sigmf-meta")).toStdString()});
+        QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());QVERIFY(reply->device && reply->device->playback);
+        reply.reset();qw::Command start{qw::Operation::StartDemod,0,{},"null"};
+        start.mode=qw::DemodMode::ECSS;start.bandwidthHz=10000;start.offsetMode=qw::OffsetMode::Auto;
+        worker.submit(start);QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        reply.reset();qw::Command tune{qw::Operation::Tune};tune.receiveHz=6055500;tune.mode=qw::DemodMode::ECSS;
+        tune.bandwidthHz=10000;tune.offsetMode=qw::OffsetMode::Auto;
+        worker.submit(tune);QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        QVERIFY(reply->tuning && reply->tuning->receiveHz==6055500);
+        reply.reset();qw::Command side{qw::Operation::SetEcssSideband};
+        side.ecssSideband=qw::EcssSideband::Upper;side.offsetMode=qw::OffsetMode::Auto;
+        worker.submit(side);QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        reply.reset();qw::Command width{qw::Operation::SetDemodBandwidth};
+        width.bandwidthHz=8000;width.offsetMode=qw::OffsetMode::Auto;
+        worker.submit(width);QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        reply.reset();tune.receiveHz=6200000;
+        worker.submit(tune);QTRY_VERIFY(reply.has_value());QVERIFY(!reply->error.empty());
+    }
     void transferRoundTrip() {
         qw::Bookmark b;b.name="Station";b.frequency=7100000;b.mode=qw::DemodMode::USB;b.bandwidth=2700;b.ssbLowCut=100;
         qw::BookmarkStore store;store.entries={b};QVERIFY(qw::saveBookmarks(store));QTemporaryDir dir;QVERIFY(dir.isValid());
