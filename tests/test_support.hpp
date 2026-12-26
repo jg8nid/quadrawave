@@ -12,5 +12,7 @@ inline std::vector<qw::IqSample> tone(std::size_t count,double hz,double rate,fl
     std::vector<qw::IqSample> samples(count);for(std::size_t i=0;i<count;++i)samples[i]=std::polar(amplitude,static_cast<float>(2*std::numbers::pi*hz*static_cast<double>(i)/rate));return samples;
 }
 template<class D> std::size_t checkOutput(D& demod,const std::vector<qw::IqSample>& iq,int blocks=12) {
-    std::size_t count=0;for(int i=0;i<blocks;++i) {auto out=demod.process(iq);for(float v:out)check(std::isfinite(v),"Non-finite audio sample");count+=out.size();}return count;
+    std::size_t count=0;for(int i=0;i<blocks;++i) {auto out=demod.process(iq);for(float v:out)check(std::isfinite(v),"Non-finite audio sample");
+        check(!demod.demodSignal().empty() && demod.demodSignalRate()>0,"Demodulation observation missing");
+        for(float v:demod.demodSignal())check(std::isfinite(v),"Non-finite demodulation observation");count+=out.size();}return count;
 }

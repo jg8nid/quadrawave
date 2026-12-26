@@ -15,13 +15,17 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QCryptographicHash>
 #include <QCheckBox>
 #include <QFile>
+#include <QFileInfo>
 #include <QLabel>
 #include <QPushButton>
+#include <QToolButton>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QSlider>
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -35,8 +39,10 @@
 #include <QTranslator>
 #include <QDir>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QDialog>
+#include <QDockWidget>
 #include <QDialogButtonBox>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -122,6 +128,91 @@ private slots:
         QCOMPARE(apply->text(),QStringLiteral("Clear frequency offset"));
         for(const auto* name:{"exportSettings","exportBookmarks","exportBands","importSettings","importBookmarks","importBands"})QVERIFY(window.findChild<QAction*>(name));
     }
+    void deviceSettingsWindow() {
+        qw::MainWindow window;window.show();
+        auto* action=window.findChild<QAction*>("deviceSettingsAction");
+        auto* dock=window.findChild<QDockWidget*>("deviceSettingsDock");
+        QVERIFY(action&&dock);QVERIFY(!action->isCheckable());QVERIFY(action->icon().isNull());
+        QCOMPARE(action->shortcut(),QKeySequence(QStringLiteral("Ctrl+D")));QVERIFY(!dock->isVisible());
+        action->trigger();QTRY_VERIFY(dock->isVisible());
+        action->trigger();QVERIFY(dock->isVisible());
+        dock->close();QVERIFY(!dock->isVisible());
+        window.activateWindow();QApplication::setActiveWindow(&window);
+        QTest::keyClick(&window,Qt::Key_D,Qt::ControlModifier);QTRY_VERIFY(dock->isVisible());
+    }
+    void diagnosticsWindow() {
+        qw::MainWindow window;window.resize(1280,960);window.show();
+        auto* action=window.findChild<QAction*>("showDiagnostics");auto* dialog=window.findChild<QDialog*>("diagnosticsWindow");
+        auto* waterfall=window.findChild<qw::WaterfallWidget*>("waterfallWidget");
+        auto* status=window.findChild<QLabel*>("iqStreamStatus");auto* counters=window.findChild<QLabel*>("iqCounters");
+        QVERIFY(action&&dialog&&waterfall&&status&&counters);QVERIFY(!action->isCheckable());QVERIFY(!dialog->isModal());
+        QCoreApplication::processEvents();const int height=waterfall->height();QVERIFY(!dialog->isVisible());
+        action->trigger();QTRY_VERIFY(dialog->isVisible());QCoreApplication::processEvents();
+        QCOMPARE(waterfall->height(),height);QVERIFY(window.isEnabled());
+        action->trigger();QVERIFY(dialog->isVisible());dialog->close();QVERIFY(!dialog->isVisible());
+        action->trigger();QTRY_VERIFY(dialog->isVisible());
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");
+        auto* detach=window.findChild<QPushButton*>("closeButton");QVERIFY(scan&&open&&detach);
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();
+        QTRY_VERIFY(status->text().contains(QStringLiteral("Receiving")));dialog->close();
+        QTest::qWait(300);QVERIFY(detach->isEnabled());QVERIFY(status->text().contains(QStringLiteral("Receiving")));
+    }
+    void demodFftControls() {
+        QSettings settings;settings.setValue(QStringLiteral("demodFft/visible"),false);
+        settings.setValue(QStringLiteral("audio/sink"),QStringLiteral("null"));
+        qw::MainWindow window;window.resize(1280,960);window.show();
+        auto* toggle=window.findChild<QToolButton*>("demodFftToggle");auto* panel=window.findChild<QWidget*>("demodFftPanel");
+        auto* graph=window.findChild<QWidget*>("demodFftPlot");auto* dc=window.findChild<QCheckBox*>("demodFftDc");
+        auto* limit=window.findChild<QComboBox*>("demodFftLimit");QVERIFY(toggle&&panel&&graph&&dc&&limit);
+        QVERIFY(!toggle->isChecked());QVERIFY(!panel->isVisible());QVERIFY(!dc->isChecked());
+        toggle->click();QTRY_VERIFY(panel->isVisible());dc->setChecked(true);QVERIFY(QSettings().value(QStringLiteral("demodFft/removeDc")).toBool());
+        auto* wfm=window.findChild<QRadioButton*>("modeWfm");auto* am=window.findChild<QRadioButton*>("modeAm");QVERIFY(wfm&&am);
+        wfm->click();QTRY_VERIFY(limit->isVisible());QCOMPARE(limit->currentData().toInt(),16000);QVERIFY(limit->findData(60000)>=0);
+        am->click();QTRY_VERIFY(!limit->isVisible());
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");
+        auto* start=window.findChild<QPushButton*>("startDemodButton");auto* stop=window.findChild<QPushButton*>("stopDemodButton");
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();QTRY_VERIFY(start->isEnabled());start->click();
+        QTRY_VERIFY(stop->isEnabled());QTRY_VERIFY_WITH_TIMEOUT(graph->property("spectrumReady").toBool(),10000);
+        toggle->click();QVERIFY(!panel->isVisible());QVERIFY(stop->isEnabled());
+        toggle->click();QTRY_VERIFY_WITH_TIMEOUT(graph->property("spectrumReady").toBool(),10000);
+        stop->click();QTRY_VERIFY(start->isEnabled());QTRY_VERIFY(!graph->property("spectrumReady").toBool());
+    }
+    void demodFftLevelControls() {
+        QSettings().setValue(QStringLiteral("demodFft/visible"),true);
+        {
+            qw::MainWindow window;window.resize(1280,960);window.show();
+            auto* graph=window.findChild<QWidget*>("demodFftPlot");QVERIFY(graph);
+            const auto invoke=[&](const char* name,int value) {
+                QTimer::singleShot(0,&window,[&,name,value] {
+                    auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());QVERIFY(menu);
+                    QCOMPARE(menu->actions().at(0)->objectName(),QStringLiteral("demodFftLevelMaximum"));
+                    QCOMPARE(menu->actions().at(1)->objectName(),QStringLiteral("demodFftLevelMinimum"));
+                    auto* action=menu->findChild<QAction*>(name);QVERIFY(action);
+                    if(value!=999)QTimer::singleShot(0,&window,[value]{auto* dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());QVERIFY(dialog);dialog->setIntValue(value);dialog->accept();});
+                    QTest::mouseClick(menu,Qt::LeftButton,Qt::NoModifier,menu->actionGeometry(action).center());
+                });
+                const QPoint point(2,15);QContextMenuEvent event(QContextMenuEvent::Mouse,point,graph->mapToGlobal(point));QApplication::sendEvent(graph,&event);
+            };
+            invoke("demodFftLevelMaximum",10);invoke("demodFftLevelMinimum",-90);
+            QCOMPARE(graph->property("levelHigh").toInt(),10);QCOMPARE(graph->property("levelLow").toInt(),-90);
+        }
+        qw::MainWindow window;window.show();auto* graph=window.findChild<QWidget*>("demodFftPlot");QVERIFY(graph);
+        QCOMPARE(graph->property("levelHigh").toInt(),10);QCOMPARE(graph->property("levelLow").toInt(),-90);
+        QTimer::singleShot(0,&window,[&] {auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());QVERIFY(menu);auto* reset=menu->findChild<QAction*>("demodFftLevelReset");QVERIFY(reset);QTest::mouseClick(menu,Qt::LeftButton,Qt::NoModifier,menu->actionGeometry(reset).center());});
+        const QPoint point(2,15);QContextMenuEvent event(QContextMenuEvent::Mouse,point,graph->mapToGlobal(point));QApplication::sendEvent(graph,&event);
+        QCOMPARE(graph->property("levelHigh").toInt(),0);QCOMPARE(graph->property("levelLow").toInt(),-120);
+    }
+    void demodLayoutSizing() {
+        QSettings().setValue(QStringLiteral("demodFft/visible"),true);
+        qw::MainWindow window;window.resize(1280,1050);window.show();
+        auto* group=window.findChild<QGroupBox*>("demodGroup");auto* audio=window.findChild<QGroupBox*>("audioGroup");
+        auto* graph=window.findChild<QWidget*>("demodFftPlot");QVERIFY(group&&audio&&graph);
+        auto* wfm=window.findChild<QRadioButton*>("modeWfm");auto* am=window.findChild<QRadioButton*>("modeAm");
+        auto* ssb=window.findChild<QRadioButton*>("modeSsb");auto* cw=window.findChild<QRadioButton*>("modeCw");QVERIFY(wfm&&am&&ssb&&cw);
+        wfm->click();QTest::qWait(250);const int y=audio->y();const int groupHeight=group->height();
+        for(auto* button:{am,ssb,cw,wfm}) {button->click();QTest::qWait(150);QCOMPARE(group->height(),groupHeight);QCOMPARE(audio->y(),y);}
+        const int oldHeight=graph->height();window.resize(1280,1200);QCoreApplication::processEvents();QVERIFY(graph->height()>oldHeight);
+    }
     void waterfallHistoryCapacity() {
         // A large FFT must retain enough rows for the original 430-pixel
         // viewport, even though 256 rows already consume 64 MiB.
@@ -131,6 +222,67 @@ private slots:
         // scaling the available rows when this limit is reached.
         QCOMPARE(qw::WaterfallWidget::historyCapacity(262144,2000),std::size_t{1024});
         QCOMPARE(qw::WaterfallWidget::historyCapacity(0,430),std::size_t{0});
+    }
+    void automaticDemodulationOnAttach() {
+        QSettings settings;settings.setValue(QStringLiteral("audio/sink"),QStringLiteral("null"));
+        {
+            qw::MainWindow window;window.show();
+            auto* option=window.findChild<QAction*>("autoStartDemodAction");
+            auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");
+            auto* close=window.findChild<QPushButton*>("closeButton");auto* start=window.findChild<QPushButton*>("startDemodButton");
+            auto* stop=window.findChild<QPushButton*>("stopDemodButton");
+            QVERIFY(option&&scan&&open&&close&&start&&stop);QVERIFY(!option->isChecked());
+            QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();
+            QTRY_VERIFY(start->isEnabled());QVERIFY(!stop->isEnabled());
+            option->setChecked(true);QTest::qWait(400);QVERIFY(start->isEnabled());QVERIFY(!stop->isEnabled());
+            close->click();QTRY_VERIFY(open->isEnabled());open->click();
+            QTRY_VERIFY(stop->isEnabled());QVERIFY(!start->isEnabled());
+            stop->click();QTRY_VERIFY(start->isEnabled());QTest::qWait(400);QVERIFY(!stop->isEnabled());
+            close->click();QTRY_VERIFY(open->isEnabled());
+        }
+        {
+            qw::MainWindow restored;auto* option=restored.findChild<QAction*>("autoStartDemodAction");
+            QVERIFY(option && option->isChecked());
+        }
+        settings.setValue(QStringLiteral("startup/lastReceiverId"),QStringLiteral("sim:tunable"));
+        settings.setValue(QStringLiteral("demod/mode"),static_cast<int>(qw::DemodMode::NBFM));
+        settings.setValue(QStringLiteral("demod/bandwidth"),12500);
+        {
+            qw::MainWindow restored;restored.show();
+            auto* stop=restored.findChild<QPushButton*>("stopDemodButton");
+            QTRY_VERIFY_WITH_TIMEOUT(stop->isEnabled(),10000);
+            QVERIFY(restored.findChild<QRadioButton*>("modeNfm")->isChecked());
+        }
+    }
+    void automaticDemodulationSkipsFailedRestore() {
+        const auto key=QStringLiteral("receivers/")+QString::fromLatin1(QCryptographicHash::hash(QByteArrayLiteral("sim:tunable"),QCryptographicHash::Sha256).toHex())+QStringLiteral("/channel_0");
+        QSettings settings;settings.setValue(QStringLiteral("audio/sink"),QStringLiteral("null"));
+        settings.setValue(QStringLiteral("demod/autoStartOnAttach"),true);
+        settings.setValue(key,QVariantMap{{QStringLiteral("settings"),QVariantMap{{QStringLiteral("rate"),QStringLiteral("invalid")}}}});
+        qw::MainWindow window;window.show();
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");
+        auto* start=window.findChild<QPushButton*>("startDemodButton");auto* stop=window.findChild<QPushButton*>("stopDemodButton");
+        auto* error=window.findChild<QLabel*>("mainDeviceError");QVERIFY(scan&&open&&start&&stop&&error);
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();
+        QTRY_VERIFY(start->isEnabled());QVERIFY(!stop->isEnabled());
+        QVERIFY(error->isVisible());QVERIFY(error->text().contains(QStringLiteral("could not be fully restored")));
+        start->click();QTRY_VERIFY(stop->isEnabled());
+    }
+    void afFilterSettings() {
+        {
+            qw::MainWindow window;auto* action=window.findChild<QAction*>("afFilterAction");auto* dialog=window.findChild<QDialog*>("afFilterDialog");
+            auto* enabled=window.findChild<QCheckBox*>("afFilterEnabled");auto* low=window.findChild<QSpinBox*>("afFilterLow");auto* high=window.findChild<QSpinBox*>("afFilterHigh");
+            auto* wfm=window.findChild<QRadioButton*>("modeWfm");auto* am=window.findChild<QRadioButton*>("modeAm");auto* cw=window.findChild<QRadioButton*>("modeCw");
+            auto* agc=window.findChild<QComboBox*>("dspAgc");QVERIFY(action&&dialog&&enabled&&low&&high&&wfm&&am&&cw&&agc);
+            QVERIFY(!enabled->isChecked());QCOMPARE(low->value(),50);QCOMPARE(high->value(),4500);
+            action->trigger();QVERIFY(dialog->isVisible());enabled->setChecked(true);low->setValue(100);high->setValue(4000);
+            wfm->click();QVERIFY(!enabled->isChecked());QCOMPARE(high->value(),15000);
+            am->click();QVERIFY(enabled->isChecked());QCOMPARE(low->value(),100);QCOMPARE(high->value(),4000);
+            cw->click();QCOMPARE(agc->currentData().toInt(),static_cast<int>(qw::DspAgcMode::Fast));
+        }
+        QSettings().setValue(QStringLiteral("demod/mode"),static_cast<int>(qw::DemodMode::AM));
+        qw::MainWindow restored;QVERIFY(restored.findChild<QCheckBox*>("afFilterEnabled")->isChecked());
+        QCOMPARE(restored.findChild<QSpinBox*>("afFilterLow")->value(),100);QCOMPARE(restored.findChild<QSpinBox*>("afFilterHigh")->value(),4000);
     }
     void defaultDemodFilters() {
         {
@@ -145,8 +297,8 @@ private slots:
             QVERIFY(am&&ecss&&ssb&&wfm&&width&&low&&high);
             QCOMPARE(width->currentData().toInt(),10000);
             ecss->click();QCOMPARE(width->currentData().toInt(),10000);
-            ssb->click();QCOMPARE(low->value(),300);QCOMPARE(high->value(),3000);
-            QCOMPARE(width->currentData().toInt(),2700);
+            ssb->click();QCOMPARE(low->value(),50);QCOMPARE(high->value(),3000);
+            QCOMPARE(width->currentData().toInt(),2950);
             wfm->click();QCOMPARE(width->currentData().toInt(),150000);
             am->click();QCOMPARE(width->currentData().toInt(),10000);
         }
@@ -204,7 +356,7 @@ private slots:
         }
         QCOMPARE(qw::rigFilterRows(),QStringLiteral(
             "0x1 10000\n0x1 2000\n0x1 12000\n0x2 500\n0x2 100\n0x2 1000\n"
-            "0xc 2700\n0xc 1500\n0xc 4000\n0x20 12500\n0x20 8000\n0x20 25000\n"
+            "0xc 2950\n0xc 1500\n0xc 4000\n0x20 12500\n0x20 8000\n0x20 25000\n"
             "0x40 150000\n0x40 150000\n0x40 250000\n"));
         qw::Bookmark current;current.name="Test";current.frequency=7100000;
         QStringList categories;bool editorChecked=false;
@@ -212,13 +364,16 @@ private slots:
             auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if(!dialog)return;
             auto* mode=dialog->findChild<QComboBox*>("bookmarkMode");auto* width=dialog->findChild<QSpinBox*>("bookmarkBandwidth");
-            if(!mode||!width) {dialog->reject();return;}
+            auto* presets=dialog->findChild<QComboBox*>("bookmarkBandwidthPreset");
+            if(!mode||!width||!presets) {dialog->reject();return;}
             editorChecked=true;
             for(const auto& c:cases) {
                 const int index=mode->findData(static_cast<int>(c.mode));
                 if(index<0) {editorChecked=false;break;}
                 mode->setCurrentIndex(index);
                 if(width->minimum()!=c.minimum || width->maximum()!=c.maximum) {editorChecked=false;break;}
+                const auto expected=qw::demodBandwidthPresets(c.mode);
+                for(int value:expected) if(presets->findData(value)<0)editorChecked=false;
             }
             dialog->reject();
         });
@@ -312,6 +467,16 @@ private slots:
         qw::Bookmark e=a;e.name="Other";e.category.clear();e.frequency=14000000;
         qw::BookmarkStore store;store.categories={"Empty","FM","Shortwave","Mediumwave"};store.entries={a,b,c,d,e};QVERIFY(qw::saveBookmarks(store));
         qw::MainWindow window;window.resize(1280,960);window.show();auto* list=window.findChild<QTreeWidget*>("bookmarkList");QVERIFY(list);
+        auto* bookmarkWindow=window.findChild<QDialog*>("bookmarkWindow");QVERIFY(bookmarkWindow);
+        QVERIFY(!bookmarkWindow->isVisible());QVERIFY(!bookmarkWindow->isModal());
+        QVERIFY(!window.findChild<QPushButton*>("showBookmarkButton"));
+        auto* show=window.findChild<QAction*>("showBookmarkList");QVERIFY(show);
+        QCOMPARE(show->shortcut(),QKeySequence(QStringLiteral("Ctrl+B")));
+        window.activateWindow();QApplication::setActiveWindow(&window);
+        QTest::keyClick(&window,Qt::Key_B,Qt::ControlModifier);
+        QTRY_VERIFY(bookmarkWindow->isVisible());QVERIFY(window.isEnabled());
+        bookmarkWindow->close();QVERIFY(!bookmarkWindow->isVisible());
+        window.findChild<QAction*>("showBookmarkList")->trigger();QTRY_VERIFY(bookmarkWindow->isVisible());
         QCoreApplication::processEvents();
         QCOMPARE(list->headerItem()->text(1),QStringLiteral("Hz"));
         QCOMPARE(list->headerItem()->toolTip(1),QStringLiteral("Frequency (Hz)"));
@@ -359,7 +524,7 @@ private slots:
         auto large=c;large.name=QStringLiteral("Very long frequency");large.frequency=999999999999999LL;store.entries.append(large);
         QVERIFY(qw::saveBookmarks(store));
         qw::MainWindow largeWindow;largeWindow.resize(1280,960);largeWindow.show();
-        auto* largeList=largeWindow.findChild<QTreeWidget*>("bookmarkList");QVERIFY(largeList);QCoreApplication::processEvents();
+        auto* largeList=largeWindow.findChild<QTreeWidget*>("bookmarkList");QVERIFY(largeList);largeWindow.findChild<QAction*>("showBookmarkList")->trigger();QCoreApplication::processEvents();
         const int wideDigits=largeList->fontMetrics().horizontalAdvance(QStringLiteral("999999999999999"));
         QVERIFY(largeList->header()->sectionSize(1)>=wideDigits);
         QVERIFY(largeList->header()->sectionSize(1)<=wideDigits+24);
@@ -584,7 +749,7 @@ private slots:
         }
         for(const auto& pair:std::initializer_list<std::pair<const char*,const char*>>{{"startAudioRecordingButton","stopAudioRecordingButton"},{"startRecordingButton","stopRecordingButton"}}) {
             auto* first=window.findChild<QPushButton*>(pair.first);auto* second=window.findChild<QPushButton*>(pair.second);
-            QVERIFY(first&&second);QVERIFY(second->y()>first->y());
+            QVERIFY(first&&second);QVERIFY(second->x()>first->x());
         }
         for(const auto* name:{"demodForm","audioForm"}) {
             auto* form=window.findChild<QFormLayout*>(name);QVERIFY2(form,name);
@@ -691,6 +856,8 @@ private slots:
             const auto invokeAxis=[&](const char* name,int value) {
                 QTimer::singleShot(0,&window,[&,name,value] {
                     auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());QVERIFY(menu);
+                    QCOMPARE(menu->actions().at(0)->objectName(),QStringLiteral("spectrumLevelMaximum"));
+                    QCOMPARE(menu->actions().at(1)->objectName(),QStringLiteral("spectrumLevelMinimum"));
                     auto* action=menu->findChild<QAction*>(name);QVERIFY(action);
                     if(value!=999) QTimer::singleShot(0,&window,[value] {
                         auto* dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());QVERIFY(dialog);
@@ -715,9 +882,31 @@ private slots:
         qw::TransferData data;QVERIFY(qw::readTransferDocument(qw::makeTransferDocument(qw::TransferKind::Bookmarks),qw::TransferKind::Bookmarks,data));QVERIFY(data.bookmarks.entries[0]==b);
         auto old=qw::makeTransferDocument(qw::TransferKind::Bookmarks);auto entries=old.value("entries").toArray();auto entry=entries[0].toObject();entry.remove("cwPitch");entries[0]=entry;old.insert("entries",entries);
         QVERIFY(qw::readTransferDocument(old,qw::TransferKind::Bookmarks,data));QCOMPARE(data.bookmarks.entries[0].cwPitch,800);
-        QStringList categories;QTimer::singleShot(0,this,[]{auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;dialog->findChild<QSpinBox*>("bookmarkBandwidth")->setValue(200);dialog->findChild<QSpinBox*>("bookmarkCwPitch")->setValue(650);dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();});
-        const auto edited=qw::addBookmarkDialog(nullptr,b,categories);QVERIFY(edited);QCOMPARE(edited->bandwidth,200);QCOMPARE(edited->cwPitch,650);
+        QStringList categories;bool pitchChecked=false;
+        QTimer::singleShot(0,this,[&]{auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;
+            auto* pitch=dialog->findChild<QComboBox*>("bookmarkCwPitch");
+            pitch->setEditText(QStringLiteral("1001"));pitchChecked=!pitch->lineEdit()->hasAcceptableInput();
+            pitch->setEditText(QStringLiteral("650"));pitchChecked=pitchChecked && pitch->lineEdit()->hasAcceptableInput();
+            dialog->findChild<QSpinBox*>("bookmarkBandwidth")->setValue(200);dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();});
+        const auto edited=qw::addBookmarkDialog(nullptr,b,categories);QVERIFY(pitchChecked);QVERIFY(edited);QCOMPARE(edited->bandwidth,200);QCOMPARE(edited->cwPitch,650);
         qw::BandPlan band;band.id="cw";band.name="CW";band.lowHz=7000000;band.highHz=7100000;band.originHz=7000000;band.mode=qw::DemodMode::CW;band.bandwidthHz=100;QVERIFY(band.valid());
+    }
+    void bookmarkBandwidthPresets() {
+        qw::Bookmark b;b.name="Custom";b.frequency=7100000;b.mode=qw::DemodMode::AM;b.bandwidth=6250;
+        QStringList categories;bool checked=false;
+        QTimer::singleShot(0,this,[&]{
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;
+            auto* mode=dialog->findChild<QComboBox*>("bookmarkMode");auto* preset=dialog->findChild<QComboBox*>("bookmarkBandwidthPreset");
+            if(!mode || !preset){dialog->reject();return;}
+            checked=preset->currentData().toInt()==6250 && preset->findData(6250)>=0;
+            mode->setCurrentIndex(mode->findData(static_cast<int>(qw::DemodMode::NBFM)));
+            checked=checked && preset->currentData().toInt()==12500;
+            preset->setCurrentIndex(preset->findData(20000));
+            mode->setCurrentIndex(mode->findData(static_cast<int>(qw::DemodMode::AM)));
+            checked=checked && preset->currentData().toInt()==6250;
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        const auto edited=qw::addBookmarkDialog(nullptr,b,categories);QVERIFY(checked);QVERIFY(edited);QCOMPARE(edited->bandwidth,6250);
     }
     void receiverLifecycle() {
         qw::MainWindow window;window.show();auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");
@@ -725,6 +914,9 @@ private slots:
         auto* sink=window.findChild<QComboBox*>("audioSink");QVERIFY(scan&&open&&close&&start&&stop&&sink);
         QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();QTRY_VERIFY(start->isEnabled());
         sink->setCurrentIndex(sink->findData(QStringLiteral("null")));start->click();QTRY_VERIFY(stop->isEnabled());
+        auto* settingsAction=window.findChild<QAction*>("deviceSettingsAction");auto* dock=window.findChild<QDockWidget*>("deviceSettingsDock");
+        QVERIFY(settingsAction&&dock);settingsAction->trigger();QTRY_VERIFY(dock->isVisible());dock->close();
+        QTest::qWait(300);QVERIFY(stop->isEnabled());QVERIFY(close->isEnabled());
         stop->click();QTRY_VERIFY(start->isEnabled());QTRY_VERIFY(close->isEnabled());close->click();QTRY_VERIFY(scan->isEnabled());
     }
     // Restore the old worker lifecycle check for live writes and failed writes.
@@ -904,8 +1096,52 @@ private slots:
             auto* iq=window.findChild<QLabel*>("iqStreamStatus");QVERIFY(scan&&open&&record&&status&&iq);
             QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();QTRY_VERIFY(record->isEnabled());
             record->click();QTRY_VERIFY_WITH_TIMEOUT(status->toPlainText().contains(QStringLiteral("Recording stopped with error")),5000);
+            QTRY_VERIFY(window.findChild<QMessageBox*>("iqRecordingErrorPopup"));
             QTRY_VERIFY(iq->text().contains(QStringLiteral("Receiving")));
         }
+    }
+    void audioRecordingFollowsVolume() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());QSettings().setValue(QStringLiteral("audioRecording/directory"),dir.path());
+        qw::MainWindow window;window.show();
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");
+        auto* tune=window.findChild<QPushButton*>("tuneButton");auto* frequency=window.findChild<QLineEdit*>("receiveFrequency");
+        auto* ssb=window.findChild<QRadioButton*>("modeSsb");auto* agc=window.findChild<QComboBox*>("dspAgc");
+        auto* demod=window.findChild<QPushButton*>("startDemodButton");auto* stopDemod=window.findChild<QPushButton*>("stopDemodButton");
+        auto* start=window.findChild<QPushButton*>("startAudioRecordingButton");auto* stop=window.findChild<QPushButton*>("stopAudioRecordingButton");
+        auto* volume=window.findChild<QSlider*>("afVolume");auto* sink=window.findChild<QComboBox*>("audioSink");
+        QVERIFY(scan&&open&&tune&&frequency&&ssb&&agc&&demod&&stopDemod&&start&&stop&&volume&&sink);
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();QTRY_VERIFY(tune->isEnabled());
+        ssb->click();agc->setCurrentIndex(agc->findData(static_cast<int>(qw::DspAgcMode::Off)));
+        frequency->setText(QStringLiteral("100009000"));tune->click();QTRY_VERIFY(demod->isEnabled());
+        sink->setCurrentIndex(sink->findData("null"));demod->click();QTRY_VERIFY(stopDemod->isEnabled());
+        volume->setValue(volume->minimum());QTRY_VERIFY(start->isEnabled());start->click();QTRY_VERIFY(stop->isEnabled());
+        auto names=QDir(dir.path()).entryList({QStringLiteral("*.wav")},QDir::Files,QDir::Name);QCOMPARE(names.size(),1);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(QDir(dir.path()).filePath(names[0])).size()>2048,10000);
+        stop->click();QTRY_VERIFY(start->isEnabled());
+        QFile silent(QDir(dir.path()).filePath(names[0]));QVERIFY(silent.open(QIODevice::ReadOnly));const auto muted=silent.readAll().mid(44);
+        QVERIFY(muted.size()>1000);QVERIFY(std::all_of(muted.begin(),muted.end(),[](char c){return c==0;}));
+        volume->setValue(0);start->click();QTRY_VERIFY(stop->isEnabled());
+        names=QDir(dir.path()).entryList({QStringLiteral("*.wav")},QDir::Files,QDir::Name);QCOMPARE(names.size(),2);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(QDir(dir.path()).filePath(names[1])).size()>2048,10000);
+        stop->click();QTRY_VERIFY(start->isEnabled());
+        QFile audible(QDir(dir.path()).filePath(names[1]));QVERIFY(audible.open(QIODevice::ReadOnly));const auto data=audible.readAll().mid(44);
+        QVERIFY2(data.size()>1000,qPrintable(QStringLiteral("recorded size %1: %2, %3").arg(data.size()).arg(names[0],names[1])));QVERIFY(std::any_of(data.begin(),data.end(),[](char c){return c!=0;}));
+    }
+    void audioRecordingStartFailure() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        QSettings().setValue(QStringLiteral("audioRecording/directory"),dir.filePath(QStringLiteral("missing")));
+        qw::MainWindow window;window.show();
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");
+        auto* demod=window.findChild<QPushButton*>("startDemodButton");auto* start=window.findChild<QPushButton*>("startAudioRecordingButton");
+        auto* status=window.findChild<QTextEdit*>("audioRecordingStatus");
+        auto* sink=window.findChild<QComboBox*>("audioSink");QVERIFY(scan&&open&&demod&&start&&status&&sink);
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();
+        sink->setCurrentIndex(sink->findData("null"));QTRY_VERIFY(demod->isEnabled());demod->click();
+        QTRY_VERIFY(start->isEnabled());start->click();
+        QTRY_VERIFY(window.findChild<QMessageBox*>("audioRecordingErrorPopup"));
+        QTRY_VERIFY(status->toPlainText().contains(QStringLiteral("directory does not exist")));
+        QTest::qWait(600);
+        QCOMPARE(window.findChildren<QMessageBox*>("audioRecordingErrorPopup").size(),1);
     }
     void recordingDoesNotExpandPane() {
         QTemporaryDir dir;QVERIFY(dir.isValid());
@@ -924,16 +1160,32 @@ private slots:
         split->setSizes({950,300});QCoreApplication::processEvents();
         const int originalWidth=pane->width();QVERIFY(originalWidth<=305);
         QCOMPARE(iqDir->toPlainText(),QDir::toNativeSeparators(path));QCOMPARE(afDir->toPlainText(),QDir::toNativeSeparators(path));
+        window.findChild<QPushButton*>("iqRecordingDetailsButton")->click();
+        window.findChild<QPushButton*>("audioRecordingDetailsButton")->click();
+        QCoreApplication::processEvents();
         QVERIFY(iqDir->height()>iqDir->fontMetrics().height());QVERIFY(afDir->height()>afDir->fontMetrics().height());
         QTRY_COMPARE(pane->horizontalScrollBar()->maximum(),0);
         QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();QTRY_VERIFY(startIq->isEnabled());
         startIq->click();QTRY_VERIFY(stopIq->isEnabled());
+        QVERIFY(window.findChild<QLabel*>("iqRecordingIndicator")->isVisible());
+        QVERIFY(!window.findChild<QPushButton*>("chooseRecordingDirectory")->isEnabled());
+        window.findChild<QDialog*>("iqRecordingDetails")->close();QVERIFY(stopIq->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(iqStatus->toPlainText().contains(path),5000);
         QVERIFY(iqStatus->height()>iqStatus->fontMetrics().height()*2);
         QCOMPARE(pane->width(),originalWidth);QCOMPARE(pane->horizontalScrollBar()->maximum(),0);
         sink->setCurrentIndex(sink->findData("null"));QTRY_VERIFY(startDemod->isEnabled());startDemod->click();QTRY_VERIFY(stopDemod->isEnabled());
         QTRY_VERIFY(startAf->isEnabled());startAf->click();QTRY_VERIFY(stopAf->isEnabled());
+        auto* fftToggle=window.findChild<QToolButton*>("demodFftToggle");auto* fft=window.findChild<QWidget*>("demodFftPlot");
+        QVERIFY(fftToggle&&fft);if(!fftToggle->isChecked())fftToggle->click();
+        QTRY_VERIFY_WITH_TIMEOUT(fft->property("spectrumReady").toBool(),10000);QVERIFY(stopAf->isEnabled());QVERIFY(stopIq->isEnabled());
+        auto* dc=window.findChild<QCheckBox*>("demodFftDc");QVERIFY(dc);dc->setChecked(!dc->isChecked());
+        QTRY_VERIFY_WITH_TIMEOUT(fft->property("spectrumReady").toBool(),10000);QVERIFY(stopAf->isEnabled());QVERIFY(stopIq->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(afStatus->toPlainText().contains(path),5000);
+        QVERIFY(window.findChild<QLabel*>("audioRecordingIndicator")->isVisible());
+        QVERIFY(!window.findChild<QComboBox*>("audioRecordingFormat")->isEnabled());
+        QVERIFY(afStatus->toPlainText().contains(QStringLiteral("Started:")));
+        QVERIFY(afStatus->toPlainText().contains(QStringLiteral("File size:")));
+        QVERIFY(afStatus->toPlainText().contains(QStringLiteral("Elapsed:")));
         QVERIFY(afStatus->height()>afStatus->fontMetrics().height()*2);
         QCOMPARE(pane->width(),originalWidth);QCOMPARE(pane->horizontalScrollBar()->maximum(),0);
         stopAf->click();QTRY_VERIFY(startAf->isEnabled());stopIq->click();QTRY_VERIFY(startIq->isEnabled());

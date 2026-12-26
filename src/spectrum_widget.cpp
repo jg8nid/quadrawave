@@ -35,8 +35,8 @@ void SpectrumWidget::contextMenuEvent(QContextMenuEvent* event) {
     const auto plot=plotRect();
     if(event->pos().x()>=plot.left() || event->pos().y()<plot.top() || event->pos().y()>plot.bottom()) {event->ignore();return;}
     QMenu menu(this);
-    auto* minAction=menu.addAction(tr("Set minimum level…"));minAction->setObjectName(QStringLiteral("spectrumLevelMinimum"));
     auto* maxAction=menu.addAction(tr("Set maximum level…"));maxAction->setObjectName(QStringLiteral("spectrumLevelMaximum"));
+    auto* minAction=menu.addAction(tr("Set minimum level…"));minAction->setObjectName(QStringLiteral("spectrumLevelMinimum"));
     menu.addSeparator();auto* resetAction=menu.addAction(tr("Reset level range"));resetAction->setObjectName(QStringLiteral("spectrumLevelReset"));
     const auto* chosen=menu.exec(event->globalPos());
     if(chosen==resetAction)resetLevelRange();

@@ -2,22 +2,22 @@
 
 Quadrawave is a receive-only software-defined radio application built with Qt and SoapySDR. It combines a spectrum and waterfall display with its own demodulation and audio-processing engine.
 
-![Quadrawave receiving a shortwave station in ECSS mode](assets/screenshot_20261224_234326.png)
+![Quadrawave receiving a shortwave station in ECSS mode](Screenshots/Screenshot_20261227_000524.png)
 
 <details>
 <summary>More screenshots</summary>
 
 **Device settings**
 
-![RTL-SDR device settings](assets/screenshot_20261224_234417.png)
+![RTL-SDR device settings](Screenshots/Screenshot_20261227_000614.png)
 
-**FM stereo reception**
+**Bookmarks**
 
-![Quadrawave receiving an FM stereo station](assets/screenshot_20261224_234429.png)
+![Bookmark list in a separate window](Screenshots/Screenshot_20261227_000629.png)
 
-**Audio and IQ recording**
+**AF filter settings**
 
-![Quadrawave recording audio and SigMF IQ](assets/screenshot_20261224_234514.png)
+![AF filter settings for ECSS](Screenshots/Screenshot_20261227_000639.png)
 
 </details>
 
@@ -28,9 +28,10 @@ Linux is the current development platform; an RTL-SDR Blog V4 has been used for 
 ## Features
 
 - AM, ECSS (synchronous AM), CW, SSB, NFM, and broadcast FM demodulation; broadcast FM supports mono and stereo.
-- Interactive FFT spectrum and waterfall, adjustable receive filters, band plans, and frequency stepping.
-- Bookmarks with mode-specific settings, station labels on the spectrum, and click-to-tune.
+- Interactive RF spectrum and waterfall, demodulated-signal FFT, adjustable receive filters, band plans, and frequency stepping.
+- Bookmarks in a separate window with mode-specific settings, station labels on the spectrum, and click-to-tune.
 - Hardware gain controls, DSP audio AGC, an uncalibrated S-meter with an optional relative S9 reference, and configurable IQ frequency offset.
+- Optional mode-specific AF filtering and automatic demodulation start when a receiver is attached.
 - SigMF IQ recording and playback; separate demodulated audio recording in WAV or RF64 format.
 - Localhost Hamlib-compatible control for external programs. WSJT-X and Fldigi have been used to exercise the connection.
 - English, Japanese, German, and French user interfaces, and import/export of settings, bookmarks, and band plans.

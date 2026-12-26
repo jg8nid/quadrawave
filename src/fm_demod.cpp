@@ -143,6 +143,7 @@ std::span<const float> FmDemod::process(std::span<const IqSample> input) {
     auto& s=*impl_;
     if(!s.resampler.configured()) throw std::logic_error("FM demodulator is not configured");
     s.intermediate.clear();
+    beginDemodSignal(s.rate);
     for(auto sample:input) {
         sample*=s.oscillator; s.oscillator*=s.step;
         if(++s.oscCount==1024) { s.oscillator/=std::abs(s.oscillator); s.oscCount=0; }
@@ -165,6 +166,7 @@ std::span<const float> FmDemod::process(std::span<const IqSample> input) {
         }
         s.previous=sample; s.havePrevious=true;
         if(!std::isfinite(mpx)) throw std::runtime_error("Non-finite FM signal");
+        observeDemodSignal(mpx);
         s.dc+=s.dcAlpha*(mpx-s.dc); mpx-=s.dc;
         const float sum=filter(s.sumFilter,mpx);
         const float diff=s.stereo?s.recoverStereo(mpx):0;
@@ -244,6 +246,7 @@ std::span<const float> NbfmDemod::process(std::span<const IqSample> input) {
     s.intermediate.clear();
     const float threshold=static_cast<float>(std::pow(10.0,(-100+100*s.squelch)/10));
     const auto hang=static_cast<unsigned>(s.rate*0.15);
+    beginDemodSignal(s.rate);
     for(auto sample:input) {
         sample*=s.osc; s.osc*=s.step;
         if(++s.count==1024) { s.osc/=std::abs(s.osc); s.count=0; }
@@ -265,6 +268,7 @@ std::span<const float> NbfmDemod::process(std::span<const IqSample> input) {
         }
         s.previous=sample; s.havePrevious=true;
         if(!std::isfinite(value)) throw std::runtime_error("Non-finite NBFM signal");
+        observeDemodSignal(value);
         s.highpass+=s.hpAlpha*(value-s.highpass);
         s.de+=s.deAlpha*(value-s.highpass-s.de);
         const float audio=filter(s.af,s.de);

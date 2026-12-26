@@ -96,6 +96,7 @@ std::span<const float> AmDemod::process(std::span<const IqSample> input) {
     auto& s=*impl_;
     if (!s.resampler.configured()) throw std::logic_error("AM demodulator is not configured");
     s.intermediate.clear();
+    beginDemodSignal(s.channelRate);
     for(auto sample:input) {
         sample*=s.oscillator; s.oscillator*=s.step;
         if (++s.oscCount==1024) { s.oscillator/=std::abs(s.oscillator); s.oscCount=0; }
@@ -112,6 +113,7 @@ std::span<const float> AmDemod::process(std::span<const IqSample> input) {
             if(--s.transitionRemaining==0) s.previousChannel.clear();
         }
         s.meter.observe(static_cast<double>(envelope)*static_cast<double>(envelope));
+        observeDemodSignal(envelope);
         if (!std::isfinite(envelope)) throw std::runtime_error("Non-finite AM signal");
         if(!s.initialized) { s.dc=envelope; s.carrier=envelope; s.initialized=true; }
         s.dc+=static_cast<float>(s.dcAlpha)*(envelope-s.dc);

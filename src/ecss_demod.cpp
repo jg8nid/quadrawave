@@ -131,6 +131,7 @@ std::span<const float> EcssDemod::process(std::span<const IqSample> input) {
     const auto unlockDwell=static_cast<unsigned>(0.05*s.rate);
     const auto holdLength=static_cast<unsigned>(1.0*s.rate);
     const auto returnDwell=static_cast<unsigned>(0.02*s.rate);
+    beginDemodSignal(s.rate);
     for(auto sample:input) {
         sample*=s.mixer; s.mixer*=s.mixStep;
         if(++s.mixCount==1024) { s.mixer/=std::abs(s.mixer); s.mixCount=0; }
@@ -221,6 +222,7 @@ std::span<const float> EcssDemod::process(std::span<const IqSample> input) {
         const float audio=std::real(baseband*std::conj(s.sideOsc))*(s.sideband==EcssSideband::Both?1.f:2.f);
         s.sideOsc*=s.sideStep;
         if(++s.sideCount==1024) { s.sideOsc/=std::abs(s.sideOsc); s.sideCount=0; }
+        observeDemodSignal(audio);
         s.dc+=s.dcAlpha*(audio-s.dc);
         s.fade=std::clamp(s.fade+((s.locked||s.holdover)?1:-1)/(0.01*s.rate),0.,1.);
         s.intermediate.push_back(static_cast<float>(s.fade)*(audio-s.dc));

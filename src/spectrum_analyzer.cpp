@@ -55,10 +55,15 @@ std::shared_ptr<const SpectrumFrame> SpectrumAnalyzer::push(const IqBlock& block
     filled_=std::min(size,filled_+count);
     if(filled_!=size || now<next_) return {};
     const auto started=Clock::now();
-    // Window a chronological snapshot without destroying overlapping samples.
+    // DC removal affects only this FFT snapshot, never the source stream.
+    IqSample mean{};
+    if(config_.removeDc) {
+        for(const auto sample:ring_) mean+=sample;
+        mean/=static_cast<float>(size);
+    }
     const auto tail=size-write_;
-    for(std::size_t i=0;i<tail;++i) bins_[i]=ring_[write_+i]*window_[i];
-    for(std::size_t i=tail;i<size;++i) bins_[i]=ring_[i-tail]*window_[i];
+    for(std::size_t i=0;i<tail;++i) bins_[i]=(ring_[write_+i]-mean)*window_[i];
+    for(std::size_t i=tail;i<size;++i) bins_[i]=(ring_[i-tail]-mean)*window_[i];
     // Unnormalised, in-place complex forward FFT (one FFT thread).
     const pocketfft::shape_t shape{size},axes{0};
     static const pocketfft::stride_t stride{sizeof(IqSample)};
@@ -73,7 +78,7 @@ std::shared_ptr<const SpectrumFrame> SpectrumAnalyzer::push(const IqBlock& block
     for(std::size_t i=0;i<size;++i) {
         const auto p=std::norm(bins_[(i+size/2)%size])*scale;
         const auto power=std::isfinite(p)?p:0.f;
-        average_[i]=averaged_?(1.f-alpha)*average_[i]+alpha*power:power;
+        average_[i]=config_.average && averaged_?(1.f-alpha)*average_[i]+alpha*power:power;
         frame->dbfs[i]=10.f*std::log10(std::max(1e-15f,average_[i]));
     }
     averaged_=true; previousFrame_=now;

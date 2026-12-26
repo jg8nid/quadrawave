@@ -5,11 +5,15 @@
 #include "bookmarks.hpp"
 #include "data_transfer.hpp"
 #include <QMainWindow>
+#include <QDateTime>
+#include <QElapsedTimer>
 #include <memory>
 
 class QComboBox;
+class QCheckBox;
 class QAction;
 class QDockWidget;
+class QDialog;
 class QPushButton;
 class QLabel;
 class QLineEdit;
@@ -47,11 +51,14 @@ private:
     void selectDemod(DemodMode mode,int bandwidth);
     std::optional<RigResponse> rigRequest(const RigRequest& request);
     void renderStreamStatus();
+    void showRecordingError(bool audio,const QString& error);
     void updateSpectrumPassband(const DemodStatus* applied=nullptr);
     void syncSsbCutControls();
     void updateSsbCutWidth(int width);
     void setupLanguageMenu();
     void refreshAudioSinks();
+    void loadAfFilterSettings();
+    void saveAfFilterSettings();
     void rebuildBandCombo();
     void syncActiveBand();
     void qsyBand(const QString& id);
@@ -73,7 +80,7 @@ private:
     std::optional<ResetOptions> pendingReset_;
     QTreeWidget* bookmarkList_=nullptr;
     QPushButton* editBookmarkButton_=nullptr;
-    QGroupBox* bookmarkPanel_=nullptr;
+    QDialog* bookmarkWindow_=nullptr;
     std::optional<Bookmark> pendingBookmarkTune_;
     QAction *addBookmarkAction_=nullptr,*manageBookmarksAction_=nullptr;
     BandPlans bands_;
@@ -83,6 +90,7 @@ private:
     QComboBox* bandCombo_=nullptr;
     QPushButton* editBands_=nullptr;
     QDockWidget* deviceDock_ = nullptr;
+    QAction* autoStartDemod_=nullptr;
     QAction* openSigmf_=nullptr;
     QAction* restartSigmf_=nullptr;
     QAction* closeSigmf_=nullptr;
@@ -114,6 +122,9 @@ private:
     std::optional<Snapshot> deviceSnapshot_;
     RigControl* rigControl_=nullptr;
     QComboBox* audioSink_ = nullptr;
+    QLabel* afFilterMode_=nullptr;
+    QCheckBox* afFilterEnabled_=nullptr;
+    QSpinBox *afFilterLow_=nullptr,*afFilterHigh_=nullptr;
     QComboBox* amBandwidth_ = nullptr;
     QButtonGroup* modeButtons_=nullptr;
     QComboBox* wfmVariant_=nullptr;
@@ -156,6 +167,16 @@ private:
     QComboBox* audioRecordingFormat_=nullptr;
     QString audioRecordingDirectory_;
     RecordingPhase audioRecordingPhase_=RecordingPhase::Idle;
+    struct RecordingDetails {
+        QDateTime started;
+        QElapsedTimer timer;
+        qint64 elapsedMs=0;
+        QString format, error;
+        bool running=false, startFailed=false;
+    };
+    RecordingDetails iqDetails_,audioDetails_;
+    std::optional<Operation> pendingOperation_;
+    QLabel *iqRecordingIndicator_=nullptr,*audioRecordingIndicator_=nullptr;
     QLabel* iqStatus_ = nullptr;
     QLabel* iqCounters_ = nullptr;
     bool streaming_ = false;

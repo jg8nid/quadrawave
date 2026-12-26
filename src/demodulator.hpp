@@ -1,11 +1,15 @@
 #pragma once
 #include "iq_stream.hpp"
 #include <span>
+#include <array>
 namespace qw {
 inline constexpr unsigned afRate=48000;
 class Demodulator {
 public:
     virtual ~Demodulator()=default;
+    // Samples are borrowed until the next process() call, before AF processing.
+    std::span<const float> demodSignal() const noexcept { return {observation_.data(),observationCount_}; }
+    double demodSignalRate() const noexcept { return observationRate_; }
     virtual void configure(double sampleRate,double offset,double bandwidth)=0;
     virtual void configureWithSsbLowCut(double sampleRate,double offset,double bandwidth,double lowCut) { setSsbLowCut(lowCut);configure(sampleRate,offset,bandwidth); }
     virtual void setBandwidth(double bandwidth)=0;
@@ -25,5 +29,12 @@ public:
     virtual bool carrierHoldover() const noexcept { return false; }
     virtual double carrierOffsetHz() const noexcept { return 0; }
     virtual bool pilotLocked() const noexcept { return false; }
+protected:
+    void beginDemodSignal(double rate) noexcept { observationCount_=0;observationRate_=rate; }
+    void observeDemodSignal(float value) noexcept { if(observationCount_<observation_.size()) observation_[observationCount_++]=value; }
+private:
+    std::array<float,iqBlockSize> observation_{};
+    std::size_t observationCount_=0;
+    double observationRate_=0;
 };
 }

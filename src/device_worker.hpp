@@ -3,6 +3,7 @@
 #include "spectrum_analyzer.hpp"
 #include "af_sink.hpp"
 #include "audio_recorder.hpp"
+#include "af_filter.hpp"
 #include <condition_variable>
 #include <atomic>
 #include <algorithm>
@@ -50,10 +51,22 @@ public:
             spectrum_.store({});
         }
     }
+    std::shared_ptr<const SpectrumFrame> demodSpectrumFrame() const {
+        auto frame=demodSpectrum_.load();
+        return frame && frame->config==*demodSpectrumConfig_.load() && frame->centerHz==static_cast<double>(demodSpectrumEpoch_.load())?frame:nullptr;
+    }
+    void setDemodSpectrumEnabled(bool enabled) {
+        if(demodSpectrumEnabled_.exchange(enabled)!=enabled) {++demodSpectrumEpoch_;demodSpectrum_.store({});}
+    }
+    void setDemodSpectrumDcRemoval(bool enabled) {
+        demodSpectrumConfig_.store(std::make_shared<const SpectrumConfig>(SpectrumConfig{16384,SpectrumWindow::Hann,enabled,false}));
+        demodSpectrum_.store({});
+    }
     void setDspAgc(DemodMode mode,DspAgcMode agc) noexcept {
         const auto index=static_cast<std::size_t>(mode);
         if(index<dspAgc_.size()) dspAgc_[index].store(agc);
     }
+    void setAfFilter(AfFilterConfig config) { afFilter_.store(std::make_shared<const AfFilterConfig>(config)); }
     void setSquelch(double level) noexcept { squelch_.store(std::clamp(level,0.0,1.0)); }
     void setCwPitch(double hz) noexcept { cwPitch_.store(std::clamp(hz,500.0,1000.0)); }
     void setVolume(float value) noexcept { volume_.store(std::clamp(value,0.0f,1.0f)); }
@@ -70,9 +83,14 @@ private:
         defaultDspAgc(DemodMode::AM),defaultDspAgc(DemodMode::BroadcastFmMono),
         defaultDspAgc(DemodMode::BroadcastFmStereo),defaultDspAgc(DemodMode::USB),
         defaultDspAgc(DemodMode::LSB),defaultDspAgc(DemodMode::NBFM),defaultDspAgc(DemodMode::ECSS),defaultDspAgc(DemodMode::CW)};
+    std::atomic<std::shared_ptr<const AfFilterConfig>> afFilter_{std::make_shared<const AfFilterConfig>()};
     std::atomic<double> squelch_{0};
     std::atomic<double> cwPitch_{800};
     std::atomic<float> volume_{0.25f};
+    std::atomic<bool> demodSpectrumEnabled_{false};
+    std::atomic<std::shared_ptr<const SpectrumFrame>> demodSpectrum_;
+    std::atomic<std::shared_ptr<const SpectrumConfig>> demodSpectrumConfig_{std::make_shared<const SpectrumConfig>(SpectrumConfig{16384,SpectrumWindow::Hann,false,false})};
+    std::atomic<std::uint64_t> demodSpectrumEpoch_{0};
     std::atomic<std::shared_ptr<const SpectrumFrame>> spectrum_;
     std::atomic<std::shared_ptr<const SpectrumConfig>> spectrumConfig_{std::make_shared<const SpectrumConfig>()};
     std::jthread thread_; // Declared last: all shared state exists before it starts.

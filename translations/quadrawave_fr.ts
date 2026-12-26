@@ -346,7 +346,11 @@ Squelch : %7%</translation>
             <source>Could not save bookmarks.</source>
             <translation>Impossible d'enregistrer les signets.</translation>
         </message>
-    </context>
+        <message>
+        <source>CW sidetone (Hz)</source>
+        <translation>Tonalité CW (Hz)</translation>
+    </message>
+</context>
     <context>
         <name>main</name>
         <message>
@@ -1652,7 +1656,111 @@ Expirations : %10 · Lectures vides : %11</translation>
             <source>Automatically restarts IQ acquisition; unavailable while recording.</source>
             <translation>Redémarre automatiquement l'acquisition IQ ; indisponible pendant l'enregistrement.</translation>
         </message>
-    </context>
+        <message>
+        <source>Recording details…</source>
+        <translation>Détails de l’enregistrement…</translation>
+    </message>
+    <message>
+        <source>Recording</source>
+        <translation>Enregistrement</translation>
+    </message>
+    <message>
+        <source>Audio recording details</source>
+        <translation>Détails de l’enregistrement audio</translation>
+    </message>
+    <message>
+        <source>IQ recording details</source>
+        <translation>Détails de l’enregistrement IQ</translation>
+    </message>
+    <message>
+        <source>Started: %1</source>
+        <translation>Début : %1</translation>
+    </message>
+    <message>
+        <source>Directory: %1</source>
+        <translation>Dossier : %1</translation>
+    </message>
+    <message>
+        <source>File: %1</source>
+        <translation>Fichier : %1</translation>
+    </message>
+    <message>
+        <source>File size: %1 bytes</source>
+        <translation>Taille du fichier : %1 octets</translation>
+    </message>
+    <message>
+        <source>Elapsed: %1</source>
+        <translation>Durée : %1</translation>
+    </message>
+    <message>
+        <source>Format: %1</source>
+        <translation>Format : %1</translation>
+    </message>
+    <message>
+        <source>Audio recording error</source>
+        <translation>Erreur d’enregistrement audio</translation>
+    </message>
+    <message>
+        <source>IQ recording error</source>
+        <translation>Erreur d’enregistrement IQ</translation>
+    </message>
+    <message>
+        <source>Recording failed. Open recording details for more information.</source>
+        <translation>Échec de l’enregistrement. Consultez les détails pour plus d’informations.</translation>
+    </message>
+    <message>
+        <source>Automatically start demodulation when receiver is attached</source>
+        <translation>Démarrer automatiquement la démodulation à la connexion du récepteur</translation>
+    </message>
+    <message>
+        <source>Start demodulation with the saved settings after a receiver is attached. Audio may begin immediately.</source>
+        <translation>Démarre la démodulation avec les réglages enregistrés après la connexion du récepteur. Le son peut démarrer immédiatement.</translation>
+    </message>
+    <message>
+        <source>Automatic demodulation was not started because receiver settings could not be fully restored.</source>
+        <translation>La démodulation automatique n’a pas démarré car les réglages du récepteur n’ont pas pu être entièrement restaurés.</translation>
+    </message>
+    <message>
+        <source>Device settings…</source>
+        <translation>Paramètres du périphérique…</translation>
+    </message>
+    <message>
+        <source>Diagnostics…</source>
+        <translation>Diagnostic…</translation>
+    </message>
+    <message>
+        <source>Dem FFT</source>
+        <translation>FFT démodulation</translation>
+    </message>
+    <message>
+        <source>Remove DC</source>
+        <translation>Supprimer la composante continue</translation>
+    </message>
+    <message>
+        <source>Remove the mean from each FFT frame only; the received signal and recording are unchanged.</source>
+        <translation>Supprime la moyenne uniquement pour la fenêtre FFT ; le signal reçu et l’enregistrement restent inchangés.</translation>
+    </message>
+    <message>
+        <source>SigMF (IQ) recording</source>
+        <translation>Enregistrement SigMF (IQ)</translation>
+    </message>
+    <message>
+        <source>AF filter settings</source>
+        <translation>Réglages du filtre audio</translation>
+    </message>
+    <message>
+        <source>AF filter settings…</source>
+        <translation>Réglages du filtre audio…</translation>
+    </message>
+    <message>
+        <source>Enable AF filter</source>
+        <translation>Activer le filtre audio</translation>
+    </message>
+    <message>
+        <source>Mode: %1</source>
+        <translation>Mode : %1</translation>
+    </message>
+</context>
     <context>
         <name>qw::SMeterWidget</name>
         <message>
@@ -2175,6 +2283,37 @@ Pas : %4 Hz · Origine : %5 Hz</translation>
     <message>
         <source>System audio output is not implemented on this build; select Null output</source>
         <translation>Cette version ne prend pas en charge la sortie audio système ; choisissez la sortie Null</translation>
+    </message>
+</context>
+<context>
+    <name>DemodSpectrum</name>
+    <message>
+        <source>No demodulated signal</source>
+        <translation>Aucun signal démodulé</translation>
+    </message>
+    <message>
+        <source>dB rel.</source>
+        <translation>dB rel.</translation>
+    </message>
+    <message>
+        <source>Set maximum level…</source>
+        <translation>Régler le niveau maximal…</translation>
+    </message>
+    <message>
+        <source>Set minimum level…</source>
+        <translation>Régler le niveau minimal…</translation>
+    </message>
+    <message>
+        <source>Reset level range</source>
+        <translation>Réinitialiser la plage de niveaux</translation>
+    </message>
+    <message>
+        <source>Demod FFT level range</source>
+        <translation>Plage de niveaux FFT démodulée</translation>
+    </message>
+    <message>
+        <source>Level (dB relative):</source>
+        <translation>Niveau (dB relatif) :</translation>
     </message>
 </context>
 </TS>

@@ -57,14 +57,21 @@ public:
     DemodStatus demodStatus() const { std::lock_guard lock(mutex_); return status_; }
     explicit IqSession(std::atomic<float>& level,std::atomic<double>& sql,std::atomic<double>& pitch,DspAgcSettings& agc,
         std::atomic<std::shared_ptr<const SpectrumFrame>>& spectrum,
-        std::atomic<std::shared_ptr<const SpectrumConfig>>& spectrumConfig,const AfSinkFactory& audioFactory)
-        : volume(level), squelch(sql), cwPitch(pitch), dspAgc(agc), spectrumWorker_(spectrumConfig,spectrum),consumer_([this,&audioFactory] {
+        std::atomic<std::shared_ptr<const SpectrumConfig>>& spectrumConfig,
+        std::atomic<std::shared_ptr<const SpectrumFrame>>& demodSpectrum,
+        std::atomic<std::shared_ptr<const SpectrumConfig>>& demodSpectrumConfig,
+        std::atomic<std::uint64_t>& demodEpoch,std::atomic<bool>& demodEnabled,
+        std::atomic<std::shared_ptr<const AfFilterConfig>>& filterConfig,const AfSinkFactory& audioFactory)
+        : volume(level), squelch(sql), cwPitch(pitch), dspAgc(agc), spectrumWorker_(spectrumConfig,spectrum),
+          demodSpectrumWorker_(demodSpectrumConfig,demodSpectrum),consumer_([this,&audioFactory,&demodSpectrum,&demodEpoch,&demodEnabled,&filterConfig] {
         std::unique_ptr<Demodulator> demod;
         std::unique_ptr<AfOutput> audio;
-        DspAgc afAgc;
+        DspAgc afAgc;AfFilter afFilter;std::vector<float> output;
         std::shared_ptr<const DemodConfig> current;
-        double rate=0, offset=0;
-        std::uint64_t expected=0;
+        double rate=0, offset=0,observedPitch=-1;
+        std::uint64_t expected=0,observed=0,epoch=++demodEpoch;
+        IqBlock observation;
+        const auto resetObservation=[&] {epoch=++demodEpoch;observed=0;demodSpectrum.store({});};
         while (const auto* block = queue.waitRead()) {
             consumed.fetch_add(block->count, std::memory_order_relaxed);
             spectrumWorker_.submit(*block); // Non-blocking display-only copy.
@@ -79,12 +86,13 @@ public:
                             else if(next->bandwidth!=current->bandwidth)demod->setBandwidth(next->bandwidth);
                         }
                         if(next->ecssSideband!=current->ecssSideband) demod->setEcssSideband(next->ecssSideband);
+                        if(next->bandwidth!=current->bandwidth || next->ssbLowCut!=current->ssbLowCut || next->ecssSideband!=current->ecssSideband) resetObservation();
                         if(next->deemphasisUs!=current->deemphasisUs) demod->setFmDeemphasis(next->deemphasisUs);
                         if(next->sinkRevision!=current->sinkRevision)
                             audio->setSink(next->sink); // AF worker reconnects asynchronously.
                         current=std::move(next);
                     } else {
-                        demod.reset(); audio.reset(); current=std::move(next);
+                        demod.reset(); audio.reset(); current=std::move(next);resetObservation();
                         { std::lock_guard lock(mutex_); status_={}; }
                         if(current) {
                             if(isFm(current->mode))
@@ -107,17 +115,30 @@ public:
                         expected!=block->firstSample) {
                         rate=block->sampleRateHz; offset=newOffset;
                         demod->configureWithSsbLowCut(rate,offset,current->bandwidth,current->ssbLowCut);
-                        afAgc.reset();
+                        resetObservation();afAgc.reset();afFilter.reset();
                     }
                     expected=block->firstSample+block->count;
                     demod->setSquelch(squelch.load());
-                    if(current->mode==DemodMode::CW)demod->setCwPitch(cwPitch.load());
+                    if(current->mode==DemodMode::CW) {
+                        const double pitchValue=cwPitch.load();demod->setCwPitch(pitchValue);
+                        if(pitchValue!=observedPitch) {observedPitch=pitchValue;resetObservation();}
+                    }
                     demod->setAudioCorrectionPpm(audio->status().correctionPpm);
                     const auto raw=demod->process(std::span(block->samples).first(block->count));
+                    const auto observedSamples=demod->demodSignal();
+                    if(demodEnabled.load() && !observedSamples.empty()) {
+                        if(epoch!=demodEpoch.load()) {epoch=demodEpoch.load();observed=0;}
+                        observation.count=observedSamples.size();observation.firstSample=observed;
+                        observation.centerHz=static_cast<double>(epoch);observation.sampleRateHz=demod->demodSignalRate();observation.discontinuity=false;
+                        for(std::size_t i=0;i<observedSamples.size();++i)observation.samples[i]={observedSamples[i],0};
+                        demodSpectrumWorker_.submit(observation);observed+=observedSamples.size();
+                    }
                     const auto agcMode=dspAgc[static_cast<std::size_t>(current->mode)].load();
-                    const auto samples=afAgc.process(raw,demod->channels(),agcMode,demod->squelchOpen());
-                    if(auto rec=audioRecording.load()) rec->enqueue(samples,demod->channels());
-                    audio->enqueue(samples,volume.load());
+                    const auto filtered=afFilter.process(raw,demod->channels(),*filterConfig.load());
+                    const auto samples=afAgc.process(filtered,demod->channels(),agcMode,demod->squelchOpen());
+                    applyAfVolume(samples,volume.load(),output);
+                    if(auto rec=audioRecording.load()) rec->enqueue(output,demod->channels());
+                    audio->enqueue(output,1.0f);
                     const auto af=audio->status();
                     double sum=0;
                     for(float sample:samples) sum+=static_cast<double>(sample)*static_cast<double>(sample);
@@ -128,11 +149,11 @@ public:
                 }
             } catch(const std::exception& e) {
                 if(auto rec=audioRecording.load())rec->finish(std::string("Demodulation error: ")+e.what());
-                demod.reset(); audio.reset();
+                demod.reset(); audio.reset();resetObservation();
                 std::lock_guard lock(mutex_); status_.active=false; status_.error=e.what();
             } catch(...) {
                 if(auto rec=audioRecording.load())rec->finish("Unknown demodulation error");
-                demod.reset(); audio.reset();
+                demod.reset(); audio.reset();resetObservation();
                 std::lock_guard lock(mutex_); status_.active=false; status_.error="Unknown demodulation error";
             }
             queue.releaseRead();
@@ -143,12 +164,13 @@ public:
     ~IqSession() { finish(); }
     void finish() {
         if (consumer_.joinable()) { queue.finish(); consumer_.join(); }
-        spectrumWorker_.finish();
+        spectrumWorker_.finish();demodSpectrumWorker_.finish();
     }
 private:
     mutable std::mutex mutex_;
     DemodStatus status_;
     SpectrumWorker spectrumWorker_;
+    SpectrumWorker demodSpectrumWorker_;
     std::jthread consumer_;
 };
 }
@@ -229,7 +251,7 @@ void DeviceWorker::run(std::stop_token stop) {
         if(!drain) session->config.store({});
         session->finish();
         if(audioRecorder) {audioRecorder->finish();audioRecorder->join();session->audioRecording.store({});}
-        spectrum_.store({});
+        spectrum_.store({});demodSpectrum_.store({});++demodSpectrumEpoch_;
         status.active = false;
         publish(ended); // Preserve final counters; do not include teardown time.
         session.reset();
@@ -245,7 +267,7 @@ void DeviceWorker::run(std::stop_token stop) {
         if (!caps.centerHz || !std::isfinite(*caps.centerHz) ||
             !caps.sampleRateHz || !std::isfinite(*caps.sampleRateHz) || *caps.sampleRateHz <= 0)
             throw std::logic_error("IQ center and a valid sample rate are required");
-        auto next = std::make_unique<IqSession>(volume_,squelch_,cwPitch_,dspAgc_,spectrum_,spectrumConfig_,audioFactory_);
+        auto next = std::make_unique<IqSession>(volume_,squelch_,cwPitch_,dspAgc_,spectrum_,spectrumConfig_,demodSpectrum_,demodSpectrumConfig_,demodSpectrumEpoch_,demodSpectrumEnabled_,afFilter_,audioFactory_);
         backend->startStream();
         session = std::move(next);
         session->config.store(demodConfig);

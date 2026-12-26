@@ -15,7 +15,7 @@ std::pair<double,double> measure(qw::CwDemod& demod,double rate,double carrierOf
             const auto adjacent=std::polar(.2,2*std::numbers::pi*(carrierOffset+interferenceOffset)*t);
             iq[static_cast<std::size_t>(i)]=static_cast<qw::IqSample>(carrier+adjacent);
         }
-        const auto samples=demod.process(iq);audio.insert(audio.end(),samples.begin(),samples.end());
+        const auto samples=demod.process(iq);check(!demod.demodSignal().empty() && demod.demodSignalRate()>0,"CW observation missing");audio.insert(audio.end(),samples.begin(),samples.end());
     }
     check(audio.size()>15000,"CW audio missing");std::complex<double> wanted{},unwanted{};
     for(std::size_t i=6000;i<audio.size();++i) {

@@ -63,12 +63,14 @@ void CwDemod::setAudioCorrectionPpm(double ppm) {impl_->resampler.setCorrectionP
 std::optional<double> CwDemod::signalPowerDbfs() const noexcept {return impl_->meter.dbfs();}
 std::span<const float> CwDemod::process(std::span<const IqSample> input) {
     auto& s=*impl_;if(!s.resampler.configured())throw std::logic_error("CW demodulator is not configured");s.audio.clear();
+    beginDemodSignal(s.rate);
     for(const auto sample:input) {
         std::complex<double> value=static_cast<std::complex<double>>(sample)*s.mixer;s.mixer*=s.mixerStep;
         if(++s.mixerCount==1024){s.mixer/=std::abs(s.mixer);s.mixerCount=0;}
         bool ready=true;for(auto& stage:s.stages)if(!stage.run(value)){ready=false;break;}if(!ready)continue;
         for(auto& filter:s.filters)value=filter.run(value);
         s.meter.observe(std::norm(value));const double audio=2*std::real(value*s.audioOsc);
+        observeDemodSignal(static_cast<float>(audio));
         if(!std::isfinite(audio))throw std::runtime_error("Non-finite CW signal");
         s.audio.push_back(static_cast<float>(audio));
         s.audioOsc*=s.audioStep;if(++s.audioCount==1024){s.audioOsc/=std::abs(s.audioOsc);s.audioCount=0;}

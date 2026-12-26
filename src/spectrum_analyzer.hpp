@@ -12,6 +12,8 @@ enum class SpectrumWindow { Rectangular, Hann, Hamming, Blackman, BlackmanHarris
 struct SpectrumConfig {
     std::size_t size=spectrumSize;
     SpectrumWindow window=SpectrumWindow::Hann;
+    bool removeDc=false;
+    bool average=true;
     bool operator==(const SpectrumConfig&) const = default;
 };
 inline constexpr bool validSpectrumConfig(SpectrumConfig c) {

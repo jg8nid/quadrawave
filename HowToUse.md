@@ -1,16 +1,16 @@
 # Using Quadrawave
 
-This guide describes the English interface. The **Language** menu also offers Japanese and the system default; changing languages restarts the application.
+This guide describes the English interface. The **Language** menu also offers Japanese, German, French, and the system default; changing languages restarts the application.
 
 ## Connect a receiver
 
 1. Install a compatible SoapySDR driver and connect the receiver.
-2. Start Quadrawave and open **File → Device settings**, or press **Ctrl+D**.
+2. Start Quadrawave and open **File → Device settings…**, or press **Ctrl+D**. Repeating either action brings the existing settings window to the front; close it with its window close button.
 3. Select **Scan**, choose the receiver, and select **Attach**.
 4. Choose the sample rate and other device settings exposed by the driver. Changes are applied automatically and read back from the device.
-5. Close the settings dock if desired. Closing the dock does not detach the receiver; use **Detach** in the dock to disconnect it.
+5. Close the settings window if desired. Closing the window does not detach the receiver; use **Detach** in the window to disconnect it.
 
-Device settings and the receive frequency are saved for identifiable receivers. A uniquely identified receiver that was still attached when Quadrawave closed can be reattached automatically at the next start. Demodulation and recording are not started automatically. When hardware automatic gain is switched off, Quadrawave restores the saved manual gain where available.
+Device settings and the receive frequency are saved for identifiable receivers. A uniquely identified receiver that was still attached when Quadrawave closed can be reattached automatically at the next start. Demodulation starts manually by default. To start it automatically after a physical receiver is attached, enable **File → Automatically start demodulation when receiver is attached**. Audio may start immediately; the saved mode and settings are used. Automatic start is skipped if receiver settings could not be restored, and does not apply to SigMF playback. Recording is never started automatically. When hardware automatic gain is switched off, Quadrawave restores the saved manual gain where available.
 
 For RTL-SDR devices, **Application options → Allow HF tuning below reported range** is an optional workaround for older SoapyRTLSDR modules that report an incorrect lower frequency limit. It is off by default. Enable it only when the receiver and its installed driver support the intended HF frequencies; for a V3, direct sampling must also be configured as required by its driver. The option does not enable an upconverter or direct sampling, and tuning success does not guarantee accurate reception. Verify reception at a known frequency.
 
@@ -34,6 +34,8 @@ For CW, the displayed receive frequency is the signal's carrier frequency. The s
 
 The IQ input display shows RMS over the sampled bandwidth and the peak absolute I or Q component, held for one second. Both use normalized amplitude 1 as 0 dBFS; complex RMS can exceed 0 dBFS. Device and driver scaling can vary, so these are not calibrated ADC measurements and do not prove whether the ADC has clipped.
 
+Use **File → AF filter settings…** to enable an additional two-pole high-pass and low-pass AF filter and set their cutoff frequencies. Settings are saved independently for each demodulation mode. The additional filter is off by default in every mode, including NFM and WFM; existing demodulation filters still apply. The filter is applied before DSP AGC and affects both playback and audio recording. The demodulated-signal FFT shows the signal before this additional AF filter. Filter changes are crossfaded. For digital data reception, consider leaving the additional filter off and verify the full audio path with the decoder.
+
 ## Spectrum and waterfall
 
 - Set **FFT points**, **Window**, and **Zoom** above the spectrum. Select **Entire band** to view the active band when possible.
@@ -44,19 +46,21 @@ The IQ input display shows RMS over the sampled bandwidth and the peak absolute 
 - Waterfall history uses up to 256 MiB as needed to fill the display. At very large FFT sizes and window heights, the memory limit can require stretching retained rows vertically; the time labels still show their actual ages.
 - The S-meter initially displays uncalibrated dBFS, not an absolute antenna-input level. **View → Set S9 reference…** allows a relative reference from a known signal; device and tuning changes can clear it.
 
+**Dem FFT** in the right pane shows the pre-audio-processing demodulated signal. Expand or collapse it with its heading; the open state is saved, and smaller screens start collapsed by default. In AM the plot shows the envelope, in FM the discriminator output, and in ECSS, SSB and CW the corresponding detected signal. NFM is observed before squelch, so it remains visible when audio is muted. The vertical scale defaults to −120 to 0 dB relative FFT-bin level. Right-click its dB axis to set the upper or lower limit or reset the range; values outside the range are clipped at the display edge. These are not calibrated RF or audio levels. The display uses a Hann window without temporal averaging. **Remove DC** subtracts the mean from each displayed FFT frame only; it does not alter reception or recordings. AM and ECSS use half the RF bandwidth as the upper display frequency; NFM uses 4 kHz. For WFM choose 16, 24, 60 or 100 kHz; the actual display is limited by the observation sample rate. A visible 57 kHz component does not imply that RDS decoding is implemented.
+
 ## Bookmarks and bands
 
-Use **Bookmarks → Bookmark current reception…** to save the current frequency and demodulation settings. Bookmarks are grouped by category in the right-hand list. Categories are ordered by their lowest bookmark frequency, with empty categories last; entries within each category are ordered by frequency. Click an entry to recall it. Use **Edit selected bookmark…** or right-click an entry to edit or delete it; **Manage bookmarks…** provides category and entry management.
+Use **Bookmarks → Bookmark current reception…** to save the current frequency and demodulation settings. Open the independent list with **Bookmarks → Show bookmark list** or **Ctrl+B**. You can keep it open while operating the main window. Bookmarks are grouped by category in the list. Categories are ordered by their lowest bookmark frequency, with empty categories last; entries within each category are ordered by frequency. Click an entry to recall it. Use **Edit selected bookmark…** or right-click an entry to edit or delete it; **Manage bookmarks…** provides category and entry management. The editor offers the same mode-specific RF bandwidth presets as the receiver controls and preserves existing supported custom values. CW sidetone can be selected or entered from 500 to 1000 Hz.
 
-Visible bookmarked stations can also be selected from their labels on the spectrum. If several labels overlap, click the combined label to choose a station. The Bookmarks menu controls visibility of the list and spectrum labels. Bookmarks do not store hardware gain or the selected audio output.
+Visible bookmarked stations can also be selected from their labels on the spectrum. If several labels overlap, click the combined label to choose a station. The Bookmarks menu opens the list and controls visibility of spectrum labels. Bookmarks do not store hardware gain or the selected audio output.
 
 Select a band from the band dropdown to tune to its target. **Edit bands…** manages band definitions, including their frequency limits and step settings. The dropdown is ordered by lower frequency.
 
 ## Record and play back
 
-**Audio recording** saves demodulated audio. Select an existing directory and WAV or RF64, start demodulation, then select **Start recording** in the audio recording panel. Audio is 48 kHz, 16-bit PCM, mono or stereo according to the active mode. WAV is limited to approximately 4 GiB; RF64 supports larger files but requires a compatible player.
+**Audio recording** saves the demodulated audio after the optional AF filter, DSP AGC and Quadrawave AF volume. Muting Quadrawave also mutes the recording; operating-system and speaker volume do not affect it. Use **Recording details…** beneath the waterfall to select an existing directory and WAV or RF64, start demodulation, then select **Start recording** in the audio recording controls. Audio is 48 kHz, 16-bit PCM, mono or stereo according to the active mode. WAV is limited to approximately 4 GiB; RF64 supports larger files but requires a compatible player.
 
-**SigMF recording** saves IQ independently of audio recording. Select a directory and an IQ format in the SigMF panel, then start recording while receiving IQ. CF32 is 32-bit float per component (`cf32_le`, 8 bytes per IQ pair); CI16 is signed 16-bit integer (`ci16_le`, 4 bytes per pair); CI8 is signed 8-bit integer (`ci8`, 2 bytes per pair). CF32 is the default. Integer formats scale normalized samples by 32768 or 128, round to the nearest integer, and clip out-of-range values; they lose precision compared with CF32. Non-finite samples cause integer recording to stop with an error. The selected format is saved and cannot be changed while a recording is active or finalizing. Some device changes and IQ-center retuning require recording to stop first. Recording errors and detected discontinuities are reported in the interface.
+**SigMF (IQ) recording** saves IQ independently of audio recording. Select a directory and an IQ format in **Recording details…** beneath the waterfall, then start recording while receiving IQ. CF32 is 32-bit float per component (`cf32_le`, 8 bytes per IQ pair); CI16 is signed 16-bit integer (`ci16_le`, 4 bytes per pair); CI8 is signed 8-bit integer (`ci8`, 2 bytes per pair). CF32 is the default. Integer formats scale normalized samples by 32768 or 128, round to the nearest integer, and clip out-of-range values; they lose precision compared with CF32. Non-finite samples cause integer recording to stop with an error. The selected format is saved and cannot be changed while a recording is active or finalizing. Some device changes and IQ-center retuning require recording to stop first. Recording errors and detected discontinuities trigger a notification; the corresponding recording details window retains the error. Closing a details window does not stop recording. Each window shows the start time, directory, file name, size, elapsed time and format during recording; directory and format cannot be changed while recording starts, runs or finishes.
 
 To play a recording, detach any physical receiver and select **File → Open SigMF recording…**. Choose its `.sigmf-meta` or `.sigmf-data` file; the matching pair must be in the same directory. Playback uses the recording's fixed IQ center and sample rate. The hardware IQ frequency offset policy is not applied during playback; tuning remains possible within the recorded IQ band. Use **File → Restart SigMF playback** to replay from the beginning, and **File → Detach SigMF recording** to close it. Playback supports single-channel `cf32_le`, `ci16_le`, and `ci8` recordings with one fixed-frequency capture; seeking and variable-speed playback are not supported.
 
@@ -67,7 +71,7 @@ Attach a receiver, then enable **Remote control → Enable Hamlib control (local
 ## Settings and troubleshooting
 
 - **View → Font size** switches between Standard and Small UI text. The receive-frequency display and S-meter retain their sizes.
-- **View → Diagnostics** shows IQ and audio status and counters. If reception is interrupted, inspect the diagnostics and try a different sample rate or audio output.
+- **View → Diagnostics…** opens a separate window with IQ and audio status and counters. It can remain open while you operate the receiver, and closing it does not stop reception. If reception is interrupted, inspect the diagnostics and try a different sample rate or audio output.
 - Use **File → Export** or **File → Import** for settings, bookmarks, and band plans. Importing settings replaces the current settings and restarts Quadrawave. Bookmark and band-plan imports offer add or replace choices.
 - Qt stores user preferences through QSettings. On Linux this normally places them under `~/.config`, or `$XDG_CONFIG_HOME` when set. The optional per-user device policy is `~/.config/Quadrawave/device-settings.json`, or the corresponding path under `$XDG_CONFIG_HOME`; it takes precedence over the distributed policy file.
 - If audio is silent, check that demodulation is running, the desired output rather than Null is selected, AF volume is raised, and the PulseAudio-compatible service and libsamplerate are available.

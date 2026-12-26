@@ -18,6 +18,8 @@
 #include <QMessageBox>
 #include <QSpinBox>
 #include <QRegularExpressionValidator>
+#include <QIntValidator>
+#include <array>
 #include <QSignalBlocker>
 #include <QHash>
 #include <algorithm>
@@ -85,7 +87,7 @@ void configureBookmarkColumns(QTreeWidget* tree,const QString& nameLabel,const Q
 }
 bool Bookmark::valid() const {
     const auto m=static_cast<int>(mode);
-    if(name.trimmed().isEmpty()||frequency<0||frequency>999999999999999LL||m<0||m>=static_cast<int>(demodModeCount)||sideband<0||sideband>2||(deemphasis!=50&&deemphasis!=75)||!validDspAgcMode(agc)||squelch<0||squelch>100||ssbLowCut<50||ssbLowCut>1000||cwPitch<500||cwPitch>1000) return false;
+    if(name.trimmed().isEmpty()||frequency<0||frequency>999999999999999LL||m<0||m>=static_cast<int>(demodModeCount)||sideband<0||sideband>2||(deemphasis!=50&&deemphasis!=75)||!validDspAgcMode(agc)||squelch<0||squelch>100||ssbLowCut<50||ssbLowCut>1000||cwPitch<cwPitchMinimum||cwPitch>cwPitchMaximum) return false;
     return validDemodBandwidth(mode,bandwidth);
 }
 BookmarkStore loadBookmarks() {
@@ -120,7 +122,12 @@ std::optional<Bookmark> addBookmarkDialog(QWidget* parent,const Bookmark& curren
     QSpinBox bandwidth(&dialog);bandwidth.setObjectName("bookmarkBandwidth");
     {const auto [minimum,maximum]=demodBandwidthRange(current.mode);bandwidth.setRange(minimum,maximum);}
     bandwidth.setValue(current.bandwidth);bandwidth.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));form.addRow(QCoreApplication::translate("Bookmarks","RF bandwidth"),&bandwidth);
-    QSpinBox pitch(&dialog);pitch.setObjectName("bookmarkCwPitch");pitch.setRange(500,1000);pitch.setSingleStep(10);pitch.setValue(current.cwPitch);pitch.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));form.addRow(QCoreApplication::translate("Bookmarks","CW sidetone"),&pitch);
+    QComboBox bandwidthPreset(&dialog);bandwidthPreset.setObjectName("bookmarkBandwidthPreset");
+    form.addRow(QCoreApplication::translate("Bookmarks","RF bandwidth"),&bandwidthPreset);
+    QComboBox pitch(&dialog);pitch.setObjectName("bookmarkCwPitch");pitch.setEditable(true);
+    pitch.setInsertPolicy(QComboBox::NoInsert);pitch.setValidator(new QIntValidator(cwPitchMinimum,cwPitchMaximum,&pitch));
+    for(int value:cwPitchPresets) pitch.addItem(QString::number(value),value);
+    pitch.setEditText(QString::number(current.cwPitch));form.addRow(QCoreApplication::translate("Bookmarks","CW sidetone (Hz)"),&pitch);
     QSpinBox low(&dialog),high(&dialog);low.setObjectName("bookmarkSsbLowCut");high.setObjectName("bookmarkSsbHighCut");low.setRange(50,1000);low.setSingleStep(50);low.setValue(current.ssbLowCut);
     const auto [ssbMin,ssbMax]=demodBandwidthRange(DemodMode::USB);
     high.setRange(low.minimum()+ssbMin,low.maximum()+ssbMax);high.setSingleStep(50);high.setValue(current.ssbLowCut+(isSsb(current.mode)?current.bandwidth:defaultSsbBandwidthHz));low.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));high.setSuffix(QCoreApplication::translate("Bookmarks"," Hz"));form.addRow(QCoreApplication::translate("Bookmarks","Low cut frequency"),&low);form.addRow(QCoreApplication::translate("Bookmarks","High cut frequency"),&high);
@@ -128,22 +135,46 @@ std::optional<Bookmark> addBookmarkDialog(QWidget* parent,const Bookmark& curren
     QComboBox deemphasis(&dialog);deemphasis.setObjectName("bookmarkDeemphasis");deemphasis.addItem(QStringLiteral("50 µs"),50);deemphasis.addItem(QStringLiteral("75 µs"),75);deemphasis.setCurrentIndex(deemphasis.findData(current.deemphasis));form.addRow(QCoreApplication::translate("Bookmarks","WFM de-emphasis"),&deemphasis);
     QComboBox agc(&dialog);agc.setObjectName("bookmarkAgc");agc.addItem(QCoreApplication::translate("Bookmarks","Off"),static_cast<int>(DspAgcMode::Off));agc.addItem(QCoreApplication::translate("Bookmarks","Fast"),static_cast<int>(DspAgcMode::Fast));agc.addItem(QCoreApplication::translate("Bookmarks","Middle"),static_cast<int>(DspAgcMode::Middle));agc.addItem(QCoreApplication::translate("Bookmarks","Slow"),static_cast<int>(DspAgcMode::Slow));agc.setCurrentIndex(agc.findData(current.agc));form.addRow(QCoreApplication::translate("Bookmarks","DSP AGC"),&agc);
     QSpinBox squelch(&dialog);squelch.setObjectName("bookmarkSquelch");squelch.setRange(0,100);squelch.setSuffix(QStringLiteral(" %"));squelch.setValue(current.squelch);form.addRow(QCoreApplication::translate("Bookmarks","Squelch"),&squelch);
-    const auto updateHigh=[&]{const QSignalBlocker block(high);high.setRange(low.value()+ssbMin,low.value()+ssbMax);high.setValue(low.value()+bandwidth.value());};
-    const auto updateMode=[&]{const auto m=static_cast<DemodMode>(mode.currentData().toInt());const auto [lo,hi]=demodBandwidthRange(m);bandwidth.setRange(lo,hi);form.setRowVisible(&bandwidth,!isSsb(m));form.setRowVisible(&pitch,m==DemodMode::CW);form.setRowVisible(&low,isSsb(m));form.setRowVisible(&high,isSsb(m));form.setRowVisible(&side,m==DemodMode::ECSS);form.setRowVisible(&deemphasis,isFm(m));form.setRowVisible(&squelch,m==DemodMode::NBFM);updateHigh();};
+    std::array<int,demodModeCount> widths{};
+    for(std::size_t i=0;i<widths.size();++i) {
+        const auto m=static_cast<DemodMode>(i);
+        widths[i]=m==DemodMode::CW?500:isFm(m)?150000:isSsb(m)?defaultSsbBandwidthHz:m==DemodMode::NBFM?12500:defaultAmBandwidthHz;
+    }
+    widths[static_cast<std::size_t>(current.mode)]=current.bandwidth;
     auto previousMode=current.mode;
+    const auto updateHigh=[&]{const QSignalBlocker block(high);high.setRange(low.value()+ssbMin,low.value()+ssbMax);high.setValue(low.value()+bandwidth.value());};
+    const auto updateMode=[&]{
+        const auto m=static_cast<DemodMode>(mode.currentData().toInt());
+        const auto [lo,hi]=demodBandwidthRange(m);
+        const int selected=widths[static_cast<std::size_t>(m)];
+        {const QSignalBlocker block(bandwidth);bandwidth.setRange(lo,hi);bandwidth.setValue(selected);}
+        {const QSignalBlocker block(bandwidthPreset);bandwidthPreset.clear();
+            for(int value:demodBandwidthPresets(m)) bandwidthPreset.addItem(QStringLiteral("%1 Hz").arg(value),value);
+            int index=bandwidthPreset.findData(selected);
+            if(index<0 && validDemodBandwidth(m,selected)) {
+                index=0;while(index<bandwidthPreset.count() && bandwidthPreset.itemData(index).toInt()<selected)++index;
+                bandwidthPreset.insertItem(index,QStringLiteral("%1 Hz").arg(selected),selected);
+            }
+            bandwidthPreset.setCurrentIndex(index);
+        }
+        form.setRowVisible(&bandwidth,m==DemodMode::CW);
+        form.setRowVisible(&bandwidthPreset,!isSsb(m) && m!=DemodMode::CW);
+        form.setRowVisible(&pitch,m==DemodMode::CW);form.setRowVisible(&low,isSsb(m));form.setRowVisible(&high,isSsb(m));
+        form.setRowVisible(&side,m==DemodMode::ECSS);form.setRowVisible(&deemphasis,isFm(m));form.setRowVisible(&squelch,m==DemodMode::NBFM);updateHigh();
+    };
     QObject::connect(&mode,&QComboBox::currentIndexChanged,&dialog,[&]{
-        const auto next=static_cast<DemodMode>(mode.currentData().toInt());
-        const bool newCw=next==DemodMode::CW && previousMode!=DemodMode::CW;
-        updateMode();if(newCw)bandwidth.setValue(500);previousMode=next;
+        widths[static_cast<std::size_t>(previousMode)]=bandwidth.value();
+        previousMode=static_cast<DemodMode>(mode.currentData().toInt());updateMode();
     });
+    QObject::connect(&bandwidthPreset,&QComboBox::currentIndexChanged,&dialog,[&](int index){if(index>=0)bandwidth.setValue(bandwidthPreset.itemData(index).toInt());});
     QObject::connect(&low,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){const int upper=std::clamp(high.value(),v+ssbMin,v+ssbMax);{const QSignalBlocker block(bandwidth);bandwidth.setValue(upper-v);}updateHigh();});
     QObject::connect(&high,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&](int v){const QSignalBlocker block(bandwidth);bandwidth.setValue(v-low.value());});
     updateMode();
     QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);layout.addWidget(&buttons);
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    QObject::connect(&buttons,&QDialogButtonBox::accepted,&dialog,[&]{bool ok=false;const auto hz=frequency.text().toLongLong(&ok);auto b=current;b.name=name.text().trimmed();b.category=category.currentText().trimmed();b.frequency=hz;b.mode=static_cast<DemodMode>(mode.currentData().toInt());b.bandwidth=bandwidth.value();b.cwPitch=pitch.value();b.ssbLowCut=low.value();b.sideband=side.currentData().toInt();b.deemphasis=deemphasis.currentData().toInt();b.agc=agc.currentData().toInt();b.squelch=squelch.value();if(!ok||!b.valid()){QMessageBox::warning(&dialog,QCoreApplication::translate("Bookmarks","Bookmark"),QCoreApplication::translate("Bookmarks","Enter a valid name, frequency and supported filter settings."));return;}dialog.accept();});
+    QObject::connect(&buttons,&QDialogButtonBox::accepted,&dialog,[&]{bool ok=false;const auto hz=frequency.text().toLongLong(&ok);auto b=current;b.name=name.text().trimmed();b.category=category.currentText().trimmed();b.frequency=hz;b.mode=static_cast<DemodMode>(mode.currentData().toInt());b.bandwidth=bandwidth.value();b.cwPitch=pitch.currentText().toInt();b.ssbLowCut=low.value();b.sideband=side.currentData().toInt();b.deemphasis=deemphasis.currentData().toInt();b.agc=agc.currentData().toInt();b.squelch=squelch.value();if(!ok||!pitch.lineEdit()->hasAcceptableInput()||!b.valid()){QMessageBox::warning(&dialog,QCoreApplication::translate("Bookmarks","Bookmark"),QCoreApplication::translate("Bookmarks","Enter a valid name, frequency and supported filter settings."));return;}dialog.accept();});
     if(dialog.exec()!=QDialog::Accepted)return {};
-    auto result=current;result.name=name.text().trimmed();result.category=category.currentText().trimmed();result.frequency=frequency.text().toLongLong();result.mode=static_cast<DemodMode>(mode.currentData().toInt());result.bandwidth=bandwidth.value();result.cwPitch=pitch.value();result.ssbLowCut=low.value();result.sideband=side.currentData().toInt();result.deemphasis=deemphasis.currentData().toInt();result.agc=agc.currentData().toInt();result.squelch=squelch.value();
+    auto result=current;result.name=name.text().trimmed();result.category=category.currentText().trimmed();result.frequency=frequency.text().toLongLong();result.mode=static_cast<DemodMode>(mode.currentData().toInt());result.bandwidth=bandwidth.value();result.cwPitch=pitch.currentText().toInt();result.ssbLowCut=low.value();result.sideband=side.currentData().toInt();result.deemphasis=deemphasis.currentData().toInt();result.agc=agc.currentData().toInt();result.squelch=squelch.value();
     if(!result.category.isEmpty()&&!categories.contains(result.category))categories.append(result.category);
     return result;
 }

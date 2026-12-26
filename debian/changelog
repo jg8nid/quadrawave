@@ -1,3 +1,12 @@
+quadrawave (0.4.0-1) unstable; urgency=medium
+
+  * Add a demodulated-signal FFT and optional per-mode AF filters.
+  * Move bookmarks, diagnostics, and recording details into separate windows.
+  * Add optional automatic demodulation when attaching a receiver.
+  * Update demodulation defaults, bookmark editing, and documentation.
+
+ -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Sun, 27 Dec 2026 00:17:27 +0900
+
 quadrawave (0.3.5-1) unstable; urgency=medium
 
   * Improve ECSS carrier tracking during fading and near strong signals.

@@ -116,6 +116,7 @@ std::span<const float> SsbDemod::process(std::span<const IqSample> input) {
     auto& s=*impl_;
     if(!s.resampler.configured()) throw std::logic_error("SSB demodulator is not configured");
     s.intermediate.clear();
+    beginDemodSignal(s.channelRate);
     for(auto sample:input) {
         sample*=s.oscillator; s.oscillator*=s.step;
         if(++s.oscCount==1024) { s.oscillator/=std::abs(s.oscillator); s.oscCount=0; }
@@ -126,6 +127,7 @@ std::span<const float> SsbDemod::process(std::span<const IqSample> input) {
         for(auto& filter:s.filters) sample=filter.run(sample);
         s.meter.observe(std::norm(sample));
         const float audio=2*std::real(sample*std::conj(s.sideOsc));
+        observeDemodSignal(audio);
         if(!std::isfinite(audio)) throw std::runtime_error("Non-finite SSB signal");
         s.dc+=s.dcAlpha*(audio-s.dc);
         s.intermediate.push_back(audio-s.dc);

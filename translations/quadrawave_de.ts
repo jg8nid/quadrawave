@@ -346,7 +346,11 @@ Rauschsperre: %7%</translation>
             <source>Could not save bookmarks.</source>
             <translation>Lesezeichen konnten nicht gespeichert werden.</translation>
         </message>
-    </context>
+        <message>
+        <source>CW sidetone (Hz)</source>
+        <translation>CW-Mithörton (Hz)</translation>
+    </message>
+</context>
     <context>
         <name>main</name>
         <message>
@@ -1652,7 +1656,111 @@ Zeitüberschreitungen: %10 · Leere Lesevorgänge: %11</translation>
             <source>Automatically restarts IQ acquisition; unavailable while recording.</source>
             <translation>Startet die IQ-Erfassung automatisch neu; während der Aufnahme nicht verfügbar.</translation>
         </message>
-    </context>
+        <message>
+        <source>Recording details…</source>
+        <translation>Aufnahmedetails…</translation>
+    </message>
+    <message>
+        <source>Recording</source>
+        <translation>Aufnahme läuft</translation>
+    </message>
+    <message>
+        <source>Audio recording details</source>
+        <translation>Audioaufnahmedetails</translation>
+    </message>
+    <message>
+        <source>IQ recording details</source>
+        <translation>IQ-Aufnahmedetails</translation>
+    </message>
+    <message>
+        <source>Started: %1</source>
+        <translation>Beginn: %1</translation>
+    </message>
+    <message>
+        <source>Directory: %1</source>
+        <translation>Verzeichnis: %1</translation>
+    </message>
+    <message>
+        <source>File: %1</source>
+        <translation>Datei: %1</translation>
+    </message>
+    <message>
+        <source>File size: %1 bytes</source>
+        <translation>Dateigröße: %1 Byte</translation>
+    </message>
+    <message>
+        <source>Elapsed: %1</source>
+        <translation>Dauer: %1</translation>
+    </message>
+    <message>
+        <source>Format: %1</source>
+        <translation>Format: %1</translation>
+    </message>
+    <message>
+        <source>Audio recording error</source>
+        <translation>Audioaufnahmefehler</translation>
+    </message>
+    <message>
+        <source>IQ recording error</source>
+        <translation>IQ-Aufnahmefehler</translation>
+    </message>
+    <message>
+        <source>Recording failed. Open recording details for more information.</source>
+        <translation>Aufnahme fehlgeschlagen. Weitere Informationen stehen in den Aufnahmedetails.</translation>
+    </message>
+    <message>
+        <source>Automatically start demodulation when receiver is attached</source>
+        <translation>Demodulation beim Verbinden des Empfängers automatisch starten</translation>
+    </message>
+    <message>
+        <source>Start demodulation with the saved settings after a receiver is attached. Audio may begin immediately.</source>
+        <translation>Startet die Demodulation nach dem Verbinden mit den gespeicherten Einstellungen. Die Audioausgabe kann sofort beginnen.</translation>
+    </message>
+    <message>
+        <source>Automatic demodulation was not started because receiver settings could not be fully restored.</source>
+        <translation>Die Demodulation wurde nicht automatisch gestartet, da die Empfängereinstellungen nicht vollständig wiederhergestellt werden konnten.</translation>
+    </message>
+    <message>
+        <source>Device settings…</source>
+        <translation>Geräteeinstellungen…</translation>
+    </message>
+    <message>
+        <source>Diagnostics…</source>
+        <translation>Diagnose…</translation>
+    </message>
+    <message>
+        <source>Dem FFT</source>
+        <translation>Demodulations-FFT</translation>
+    </message>
+    <message>
+        <source>Remove DC</source>
+        <translation>Gleichanteil entfernen</translation>
+    </message>
+    <message>
+        <source>Remove the mean from each FFT frame only; the received signal and recording are unchanged.</source>
+        <translation>Entfernt den Mittelwert nur aus dem FFT-Fenster; Empfangssignal und Aufnahme bleiben unverändert.</translation>
+    </message>
+    <message>
+        <source>SigMF (IQ) recording</source>
+        <translation>SigMF-(IQ)-Aufnahme</translation>
+    </message>
+    <message>
+        <source>AF filter settings</source>
+        <translation>NF-Filtereinstellungen</translation>
+    </message>
+    <message>
+        <source>AF filter settings…</source>
+        <translation>NF-Filtereinstellungen…</translation>
+    </message>
+    <message>
+        <source>Enable AF filter</source>
+        <translation>NF-Filter aktivieren</translation>
+    </message>
+    <message>
+        <source>Mode: %1</source>
+        <translation>Modus: %1</translation>
+    </message>
+</context>
     <context>
         <name>qw::SMeterWidget</name>
         <message>
@@ -2175,6 +2283,37 @@ Schrittweite: %4 Hz · Ursprung: %5 Hz</translation>
     <message>
         <source>System audio output is not implemented on this build; select Null output</source>
         <translation>Diese Version unterstützt keine Systemaudioausgabe; Null-Ausgabe wählen</translation>
+    </message>
+</context>
+<context>
+    <name>DemodSpectrum</name>
+    <message>
+        <source>No demodulated signal</source>
+        <translation>Kein demoduliertes Signal</translation>
+    </message>
+    <message>
+        <source>dB rel.</source>
+        <translation>dB rel.</translation>
+    </message>
+    <message>
+        <source>Set maximum level…</source>
+        <translation>Maximalpegel einstellen…</translation>
+    </message>
+    <message>
+        <source>Set minimum level…</source>
+        <translation>Minimalpegel einstellen…</translation>
+    </message>
+    <message>
+        <source>Reset level range</source>
+        <translation>Pegelbereich zurücksetzen</translation>
+    </message>
+    <message>
+        <source>Demod FFT level range</source>
+        <translation>Demodulations-FFT-Pegelbereich</translation>
+    </message>
+    <message>
+        <source>Level (dB relative):</source>
+        <translation>Pegel (dB relativ):</translation>
     </message>
 </context>
 </TS>

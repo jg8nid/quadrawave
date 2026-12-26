@@ -277,6 +277,10 @@ DSP AGC: %6
         <source>Could not save bookmarks.</source>
         <translation>ブックマークを保存できませんでした。</translation>
     </message>
+    <message>
+        <source>CW sidetone (Hz)</source>
+        <translation>CWサイドトーン (Hz)</translation>
+    </message>
 </context>
 <context>
     <name>main</name>
@@ -739,7 +743,7 @@ DSP AGC: %6
         <source>SSB sideband</source>
         <translation>SSB側波帯</translation>
     </message>
-    <message><source>Audio recording</source><translation>音声録音</translation></message>
+    <message><source>Audio recording</source><translation>音声記録</translation></message>
     <message><source>Format</source><translation>形式</translation></message>
     <message><source>WAV (up to 4 GiB)</source><translation>WAV（最大4 GiB）</translation></message>
     <message><source>RF64 (over 4 GiB)</source><translation>RF64（4 GiB超対応）</translation></message>
@@ -1371,6 +1375,110 @@ Timeouts: %10 · Zero reads: %11</source>
         <source>Adjustable during IQ acquisition.</source>
         <translation>IQ取得中に変更可能。</translation>
     </message>
+    <message>
+        <source>Recording details…</source>
+        <translation>録音詳細…</translation>
+    </message>
+    <message>
+        <source>Recording</source>
+        <translation>録音中</translation>
+    </message>
+    <message>
+        <source>Audio recording details</source>
+        <translation>AF録音の詳細</translation>
+    </message>
+    <message>
+        <source>IQ recording details</source>
+        <translation>IQ録音の詳細</translation>
+    </message>
+    <message>
+        <source>Started: %1</source>
+        <translation>開始時刻: %1</translation>
+    </message>
+    <message>
+        <source>Directory: %1</source>
+        <translation>保存ディレクトリ: %1</translation>
+    </message>
+    <message>
+        <source>File: %1</source>
+        <translation>ファイル名: %1</translation>
+    </message>
+    <message>
+        <source>File size: %1 bytes</source>
+        <translation>ファイルサイズ: %1 バイト</translation>
+    </message>
+    <message>
+        <source>Elapsed: %1</source>
+        <translation>経過時間: %1</translation>
+    </message>
+    <message>
+        <source>Format: %1</source>
+        <translation>録音形式: %1</translation>
+    </message>
+    <message>
+        <source>Audio recording error</source>
+        <translation>AF録音エラー</translation>
+    </message>
+    <message>
+        <source>IQ recording error</source>
+        <translation>IQ録音エラー</translation>
+    </message>
+    <message>
+        <source>Recording failed. Open recording details for more information.</source>
+        <translation>録音に失敗しました。録音詳細で内容を確認してください。</translation>
+    </message>
+    <message>
+        <source>Automatically start demodulation when receiver is attached</source>
+        <translation>受信機の接続時に復調を自動開始</translation>
+    </message>
+    <message>
+        <source>Start demodulation with the saved settings after a receiver is attached. Audio may begin immediately.</source>
+        <translation>受信機の接続後、保存済みの設定で復調を開始します。すぐに音が出る場合があります。</translation>
+    </message>
+    <message>
+        <source>Automatic demodulation was not started because receiver settings could not be fully restored.</source>
+        <translation>受信機の設定をすべて復元できなかったため、復調を自動開始しませんでした。</translation>
+    </message>
+    <message>
+        <source>Device settings…</source>
+        <translation>デバイス設定…</translation>
+    </message>
+    <message>
+        <source>Diagnostics…</source>
+        <translation>診断情報…</translation>
+    </message>
+    <message>
+        <source>Dem FFT</source>
+        <translation>復調信号FFT</translation>
+    </message>
+    <message>
+        <source>Remove DC</source>
+        <translation>DCリムーブ</translation>
+    </message>
+    <message>
+        <source>Remove the mean from each FFT frame only; the received signal and recording are unchanged.</source>
+        <translation>FFT用の各フレームからのみ平均値を除去します。受信信号や録音には影響しません。</translation>
+    </message>
+    <message>
+        <source>SigMF (IQ) recording</source>
+        <translation>SigMF（IQ）記録</translation>
+    </message>
+    <message>
+        <source>AF filter settings</source>
+        <translation>AFフィルター設定</translation>
+    </message>
+    <message>
+        <source>AF filter settings…</source>
+        <translation>AFフィルター設定…</translation>
+    </message>
+    <message>
+        <source>Enable AF filter</source>
+        <translation>AFフィルターを有効にする</translation>
+    </message>
+    <message>
+        <source>Mode: %1</source>
+        <translation>モード: %1</translation>
+    </message>
 </context>
 <context>
     <name>qw::SMeterWidget</name>
@@ -1878,6 +1986,37 @@ Step: %4 Hz · Origin: %5 Hz</source>
     <message>
         <source>System audio output is not implemented on this build; select Null output</source>
         <translation>このビルドではシステム音声出力に対応していません。Null出力を選択してください</translation>
+    </message>
+</context>
+<context>
+    <name>DemodSpectrum</name>
+    <message>
+        <source>No demodulated signal</source>
+        <translation>復調信号なし</translation>
+    </message>
+    <message>
+        <source>dB rel.</source>
+        <translation>相対 dB</translation>
+    </message>
+    <message>
+        <source>Set maximum level…</source>
+        <translation>上限を設定…</translation>
+    </message>
+    <message>
+        <source>Set minimum level…</source>
+        <translation>下限を設定…</translation>
+    </message>
+    <message>
+        <source>Reset level range</source>
+        <translation>表示範囲をリセット</translation>
+    </message>
+    <message>
+        <source>Demod FFT level range</source>
+        <translation>復調信号FFTのレベル範囲</translation>
+    </message>
+    <message>
+        <source>Level (dB relative):</source>
+        <translation>レベル（相対dB）:</translation>
     </message>
 </context>
 </TS>
