@@ -941,8 +941,8 @@ Squelch : %7%</translation>
         </message>
         <message>
             <location line="+2"></location>
-            <source>Automatic AF level control after demodulation, independent of hardware AGC and AF volume.</source>
-            <translation>Réglage automatique du niveau audio après démodulation, indépendant de la CAG matérielle et du volume audio.</translation>
+            <source>AM and ECSS use carrier-controlled audio gain; other modes use audio-level AGC. Independent of hardware AGC and AF volume.</source>
+            <translation>AM et ECSS règlent le gain audio selon la porteuse ; les autres modes utilisent une CAG basée sur le niveau audio. Indépendant de la CAG matérielle et du volume audio.</translation>
         </message>
         <message>
             <location line="+1"></location>

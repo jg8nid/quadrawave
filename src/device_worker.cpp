@@ -124,6 +124,9 @@ public:
                         if(pitchValue!=observedPitch) {observedPitch=pitchValue;resetObservation();}
                     }
                     demod->setAudioCorrectionPpm(audio->status().correctionPpm);
+                    const auto agcMode=dspAgc[static_cast<std::size_t>(current->mode)].load();
+                    const bool carrierAgc=current->mode==DemodMode::AM || current->mode==DemodMode::ECSS;
+                    if(carrierAgc) demod->setDspAgcMode(agcMode);
                     const auto raw=demod->process(std::span(block->samples).first(block->count));
                     const auto observedSamples=demod->demodSignal();
                     if(demodEnabled.load() && !observedSamples.empty()) {
@@ -133,9 +136,8 @@ public:
                         for(std::size_t i=0;i<observedSamples.size();++i)observation.samples[i]={observedSamples[i],0};
                         demodSpectrumWorker_.submit(observation);observed+=observedSamples.size();
                     }
-                    const auto agcMode=dspAgc[static_cast<std::size_t>(current->mode)].load();
                     const auto filtered=afFilter.process(raw,demod->channels(),*filterConfig.load());
-                    const auto samples=afAgc.process(filtered,demod->channels(),agcMode,demod->squelchOpen());
+                    const auto samples=afAgc.process(filtered,demod->channels(),carrierAgc?DspAgcMode::Off:agcMode,demod->squelchOpen());
                     applyAfVolume(samples,volume.load(),output);
                     if(auto rec=audioRecording.load()) rec->enqueue(output,demod->channels());
                     audio->enqueue(output,1.0f);
@@ -145,7 +147,7 @@ public:
                     { std::lock_guard lock(mutex_);
                       status_={true,af.frames,af.dropped,
                           samples.empty()?0:std::sqrt(sum/static_cast<double>(samples.size())),{},af.error,
-                          af.switching,current->bandwidth,current->sink,current->mode,demod->pilotLocked(),demod->squelchOpen(),demod->channelPowerDbfs(),agcMode,afAgc.gainDb(),demod->carrierLocked(),current->ecssSideband,demod->carrierOffsetHz(),demod->carrierHoldover(),af.correctionPpm,af.queuedMs,af.underruns,af.sroActive,current->deemphasisUs,demod->signalPowerDbfs(),current->ssbLowCut}; }
+                          af.switching,current->bandwidth,current->sink,current->mode,demod->pilotLocked(),demod->squelchOpen(),demod->channelPowerDbfs(),agcMode,carrierAgc?demod->carrierAgcGainDb():afAgc.gainDb(),demod->carrierLocked(),current->ecssSideband,demod->carrierOffsetHz(),demod->carrierHoldover(),af.correctionPpm,af.queuedMs,af.underruns,af.sroActive,current->deemphasisUs,demod->signalPowerDbfs(),current->ssbLowCut}; }
                 }
             } catch(const std::exception& e) {
                 if(auto rec=audioRecording.load())rec->finish(std::string("Demodulation error: ")+e.what());

@@ -1,3 +1,11 @@
+quadrawave (0.4.3-1) unstable; urgency=medium
+
+  * Use carrier-controlled audio gain for AM and ECSS DSP AGC.
+  * Preserve program dynamics and hold ECSS gain during carrier loss.
+  * Document the revised AGC behavior and add regression tests.
+
+ -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Sun, 27 Dec 2026 08:42:21 +0900
+
 quadrawave (0.4.2-1) unstable; urgency=medium
 
   * Add optional automatic direct-sampling switching for SoapyRTLSDR.

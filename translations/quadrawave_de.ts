@@ -941,8 +941,8 @@ Rauschsperre: %7%</translation>
         </message>
         <message>
             <location line="+2"></location>
-            <source>Automatic AF level control after demodulation, independent of hardware AGC and AF volume.</source>
-            <translation>Automatische NF-Pegelregelung nach der Demodulation, unabhängig von Hardware-AGC und NF-Lautstärke.</translation>
+            <source>AM and ECSS use carrier-controlled audio gain; other modes use audio-level AGC. Independent of hardware AGC and AF volume.</source>
+            <translation>AM und ECSS regeln die Audioverstärkung anhand des Trägers; andere Betriebsarten verwenden eine Audiopegel-AGC. Unabhängig von Hardware-AGC und NF-Lautstärke.</translation>
         </message>
         <message>
             <location line="+1"></location>

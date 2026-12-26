@@ -11,6 +11,8 @@ public:
     void configure(double rate,double offset,double bandwidth) override;
     void setBandwidth(double bandwidth) override;
     void setAudioCorrectionPpm(double ppm) override;
+    void setDspAgcMode(DspAgcMode mode) override;
+    double carrierAgcGainDb() const noexcept override;
     void setEcssSideband(EcssSideband sideband) override;
     std::span<const float> process(std::span<const IqSample> input) override;
     std::optional<double> signalPowerDbfs() const noexcept override;

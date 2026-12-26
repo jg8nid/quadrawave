@@ -536,8 +536,8 @@ DSP AGC: %6
     </message>
     <message>
         <location line="+2"/>
-        <source>Automatic AF level control after demodulation, independent of hardware AGC and AF volume.</source>
-        <translation>復調後の自動AFレベル調整。ハードウェアAGCおよびAF音量とは独立しています。</translation>
+        <source>AM and ECSS use carrier-controlled audio gain; other modes use audio-level AGC. Independent of hardware AGC and AF volume.</source>
+        <translation>AM・ECSS は搬送波レベルに応じて音声ゲインを調整し、その他のモードは音声レベルに基づく AGC を使用します。ハードウェア AGC と AF 音量には影響しません。</translation>
     </message>
     <message>
         <location line="+1"/>

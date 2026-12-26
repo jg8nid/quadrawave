@@ -2,6 +2,7 @@
 #include "demod_bandwidth.hpp"
 #include "audio_resampler.hpp"
 #include "channel_power.hpp"
+#include "carrier_agc.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -40,6 +41,8 @@ struct Decimator {
 struct AmDemod::Impl {
     AudioResampler resampler;
     ChannelPower meter;
+    CarrierAgc agc;
+    DspAgcMode agcMode=DspAgcMode::Off;
     double dcAlpha{}, carrierAlpha{};
     double inputRate{}, channelRate{}, offset{}, bandwidth{};
     unsigned transitionRemaining=0, transitionLength=0;
@@ -68,12 +71,15 @@ void AmDemod::configure(double rate, double offset, double bandwidth) {
     // 6th order Butterworth, cutoff is half the displayed RF passband.
     for(double q : {0.51763809,0.70710678,1.93185165}) s.channel.emplace_back(rate,bandwidth/2,q);
     s.channelRate=rate;
+    s.agc.configure(rate);
     s.meter.configure(rate);
     s.resampler.configure(rate,1);
     s.dcAlpha=1-std::exp(-2*pi*30/rate);
     s.carrierAlpha=1-std::exp(-1/(0.05*rate));
 }
 void AmDemod::setAudioCorrectionPpm(double ppm) { impl_->resampler.setCorrectionPpm(ppm); }
+void AmDemod::setDspAgcMode(DspAgcMode mode) { impl_->agcMode=validDspAgcMode(static_cast<int>(mode))?mode:DspAgcMode::Off; }
+double AmDemod::carrierAgcGainDb() const noexcept { return impl_->agc.gainDb(); }
 void AmDemod::setBandwidth(double bandwidth) {
     auto& s=*impl_;
     if(!s.resampler.configured()) throw std::logic_error("AM demodulator is not configured");
@@ -118,7 +124,8 @@ std::span<const float> AmDemod::process(std::span<const IqSample> input) {
         if(!s.initialized) { s.dc=envelope; s.carrier=envelope; s.initialized=true; }
         s.dc+=static_cast<float>(s.dcAlpha)*(envelope-s.dc);
         s.carrier+=static_cast<float>(s.carrierAlpha)*(envelope-s.carrier);
-        s.intermediate.push_back(std::clamp((envelope-s.dc)/std::max(0.02f,s.carrier),-2.0f,2.0f));
+        const auto gain=s.agc.gain(s.carrier,true,s.agcMode,1.0f/std::max(0.02f,s.carrier));
+        s.intermediate.push_back(std::clamp((envelope-s.dc)*gain,-2.0f,2.0f));
     }
     return s.resampler.process(s.intermediate);
 }

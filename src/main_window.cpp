@@ -1038,7 +1038,7 @@ MainWindow::MainWindow() {
     dspAgc_->addItem(tr("Middle"),static_cast<int>(DspAgcMode::Middle));
     dspAgc_->addItem(tr("Slow"),static_cast<int>(DspAgcMode::Slow));
     dspAgc_->setCurrentIndex(dspAgc_->findData(static_cast<int>(savedDspAgc(configuredMode_))));
-    dspAgc_->setToolTip(tr("Automatic AF level control after demodulation, independent of hardware AGC and AF volume."));
+    dspAgc_->setToolTip(tr("AM and ECSS use carrier-controlled audio gain; other modes use audio-level AGC. Independent of hardware AGC and AF volume."));
     amLayout->addRow(tr("DSP AGC"),dspAgc_);
     connect(dspAgc_,&QComboBox::currentIndexChanged,this,[this] {
         const auto mode=static_cast<DspAgcMode>(dspAgc_->currentData().toInt());

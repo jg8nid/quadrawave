@@ -1,5 +1,6 @@
 #include "ecss_demod.hpp"
 #include "test_support.hpp"
+#include "carrier_agc_test_support.hpp"
 #include <random>
 
 static void carrierWithAdjacentSignal(bool hasCarrier) {
@@ -84,6 +85,7 @@ static void muteAfterCarrierDisappears() {
     check(!demod.carrierLocked() && !demod.carrierHoldover(),"ECSS remained open after the carrier disappeared");
 }
 int main() {
+    {qw::EcssDemod demod(qw::EcssSideband::Both);checkCarrierAgcDynamics(demod);}
     for(auto side:{qw::EcssSideband::Both,qw::EcssSideband::Upper,qw::EcssSideband::Lower}) {
         qw::EcssDemod demod(side);demod.configure(192000,0,6000);demod.setEcssSideband(side);
         rejects([&]{demod.setBandwidth(100);},"Invalid ECSS bandwidth accepted");

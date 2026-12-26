@@ -2,6 +2,7 @@
 #include "demod_bandwidth.hpp"
 #include "audio_resampler.hpp"
 #include "channel_power.hpp"
+#include "carrier_agc.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -42,6 +43,8 @@ struct EcssDemod::Impl {
     EcssSideband sideband;
     AudioResampler resampler;
     ChannelPower meter;
+    CarrierAgc agc;
+    DspAgcMode agcMode=DspAgcMode::Off;
     double inputRate{},rate{},offset{},bandwidth{};
     IqSample mixer{1,0},mixStep{1,0},sideOsc{1,0},sideStep{1,0};
     unsigned mixCount=0,sideCount=0;
@@ -84,6 +87,7 @@ void EcssDemod::configure(double rate,double offset,double bandwidth) {
     s.stages.clear();
     while(rate>96000) { s.stages.emplace_back(rate); rate/=2; }
     s.rate=rate; s.bandwidth=bandwidth;
+    s.agc.configure(rate);
     s.resampler.configure(rate,1);
     s.coarse1=s.coarse2=s.previousCoarse=s.correlation=s.carrier1=s.carrier2={};
     s.phase=s.frequency=s.power=s.phaseQuality=s.fade=0;
@@ -101,6 +105,8 @@ void EcssDemod::configure(double rate,double offset,double bandwidth) {
     s.rebuildFilter();
 }
 void EcssDemod::setAudioCorrectionPpm(double ppm) { impl_->resampler.setCorrectionPpm(ppm); }
+void EcssDemod::setDspAgcMode(DspAgcMode mode) { impl_->agcMode=validDspAgcMode(static_cast<int>(mode))?mode:DspAgcMode::Off; }
+double EcssDemod::carrierAgcGainDb() const noexcept { return impl_->agc.gainDb(); }
 void EcssDemod::setBandwidth(double bandwidth) {
     auto& s=*impl_;
     if(!s.resampler.configured()) throw std::logic_error("ECSS demodulator is not configured");
@@ -225,7 +231,8 @@ std::span<const float> EcssDemod::process(std::span<const IqSample> input) {
         observeDemodSignal(audio);
         s.dc+=s.dcAlpha*(audio-s.dc);
         s.fade=std::clamp(s.fade+((s.locked||s.holdover)?1:-1)/(0.01*s.rate),0.,1.);
-        s.intermediate.push_back(static_cast<float>(s.fade)*(audio-s.dc));
+        const auto gain=s.agc.gain(static_cast<float>(magnitude),s.locked && retain,s.agcMode);
+        s.intermediate.push_back(static_cast<float>(s.fade)*(audio-s.dc)*gain);
     }
     return s.resampler.process(s.intermediate);
 }

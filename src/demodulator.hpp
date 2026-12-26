@@ -25,6 +25,8 @@ public:
     virtual void setEcssSideband(EcssSideband) {}
     virtual void setFmDeemphasis(double) {}
     virtual void setCwPitch(double) {}
+    virtual void setDspAgcMode(DspAgcMode) {}
+    virtual double carrierAgcGainDb() const noexcept { return 0; }
     virtual bool carrierLocked() const noexcept { return false; }
     virtual bool carrierHoldover() const noexcept { return false; }
     virtual double carrierOffsetHz() const noexcept { return 0; }

@@ -1,10 +1,12 @@
 #include "am_demod.hpp"
+#include "carrier_agc_test_support.hpp"
 #include <cmath>
 #include <complex>
 #include <iostream>
 #include <numbers>
 #include <vector>
 int main() {
+    {qw::AmDemod demod;checkCarrierAgcDynamics(demod);}
     // Two arbitrary signed offsets, non-integer decimation/SRC, irregular IQ blocks.
     for (double offset:{127000.0,-197000.0}) {
         constexpr double rate=2048000, tone=1000, pi=std::numbers::pi;

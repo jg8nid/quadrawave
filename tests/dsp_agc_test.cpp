@@ -1,4 +1,6 @@
 #include "dsp_agc.hpp"
+#include "carrier_agc.hpp"
+#include "demodulator.hpp"
 #include "test_support.hpp"
 #include <vector>
 int main() {
@@ -19,4 +21,15 @@ int main() {
     std::vector<float> strong(1200,0.8f);
     fast.process(strong,1,qw::DspAgcMode::Fast);middle.process(strong,1,qw::DspAgcMode::Middle);slow.process(strong,1,qw::DspAgcMode::Slow);
     check(fast.gainDb()<middle.gainDb() && middle.gainDb()<slow.gainDb(),"Middle gain reduction must be between Fast and Slow");
+    qw::CarrierAgc carrier;carrier.configure(qw::afRate);
+    float gain=0;
+    for(unsigned i=0;i<qw::afRate*4;++i)gain=carrier.gain(0.2f,true,qw::DspAgcMode::Slow);
+    check(gain>2.4f && gain<2.6f,"Carrier AGC failed to settle at the carrier reference");
+    const float held=gain;
+    for(unsigned i=0;i<qw::afRate;++i)gain=carrier.gain(0.00001f,false,qw::DspAgcMode::Slow);
+    check(gain==held,"Carrier AGC must hold its gain when the carrier is unreliable");
+    for(unsigned i=0;i<qw::afRate*5;++i)gain=carrier.gain(0.05f,true,qw::DspAgcMode::Slow);
+    check(gain>9.5f && gain<10.1f,"Carrier AGC did not recover after a sustained fade");
+    for(unsigned i=0;i<qw::afRate;++i)gain=carrier.gain(0.05f,true,qw::DspAgcMode::Off);
+    check(std::abs(gain-1)<0.001f,"Carrier AGC off did not return to its fallback gain");
 }
