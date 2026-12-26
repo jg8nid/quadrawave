@@ -57,6 +57,10 @@ class SoapyBackend final : public Backend {
     std::size_t mtu_ = 0;
     bool streamFaulted_ = false;
     bool allowHfTuning_ = false;
+    bool autoDirectSampling_ = false;
+    double directSamplingThresholdHz_ = 24000000;
+    std::string directSamplingInput_ = "2";
+    std::optional<double> receiveFrequencyHint_;
     RtlTimestampCompat rtlTimestamp_;
     std::string name_, driverKey_;
     DeviceSettingPolicy settingPolicy_;
@@ -135,7 +139,10 @@ class SoapyBackend final : public Backend {
                 s.ranges = {{arg.range.minimum(), arg.range.maximum(), arg.range.step()}};
         }
         s.changePolicy = settingPolicy_.changePolicy(driverKey_,key,channelScoped,s.type);
+        if (!channelScoped && key=="direct_samp" && autoDirectSampling_) s.editable=false;
         add(out, std::move(s), [this, ch, key, channelScoped](const std::string& v) {
+            if (!channelScoped && key=="direct_samp" && autoDirectSampling_)
+                throw std::logic_error("Disable automatic direct sampling before changing direct sampling manually");
             if (channelScoped) device_->writeSetting(SOAPY_SDR_RX, ch, key, v);
             else device_->writeSetting(key, v);
         });
@@ -173,7 +180,7 @@ public:
             if(auto it=args.find("driver");it!=args.end()) driverKey_=it->second;
         }
         settingPolicy_=DeviceSettingPolicy::load(DeviceSettingPolicy::defaultPath());
-        name_ = std::move(name); channel_ = 0; device_ = std::move(next); streamFaulted_ = false; allowHfTuning_ = false;
+        name_ = std::move(name); channel_ = 0; device_ = std::move(next); streamFaulted_ = false; allowHfTuning_ = false; autoDirectSampling_ = false; directSamplingThresholdHz_=24000000; directSamplingInput_="2"; receiveFrequencyHint_.reset();
     }
     ~SoapyBackend() override { try { stopStream(); } catch (...) {} }
     void close() override {
@@ -243,12 +250,54 @@ public:
         query(out, "Center frequency", [&] { out.tuning.centerHz = device_->getFrequency(rx, ch); });
         query(out, "Tuning ranges", [&] { out.tuning.centerRanges = ranges(device_->getFrequencyRange(rx, ch)); });
         if (isRtlSdrDriver(driverKey_)) {
-            extendRtlHfRange(driverKey_, allowHfTuning_, out.tuning.centerRanges);
+            extendRtlHfRange(driverKey_, allowHfTuning_ || autoDirectSampling_, out.tuning.centerRanges);
             Setting s; s.id = "app:allowHfTuning"; s.label = "Allow HF tuning below reported range";
             s.description = "Allow RTL-SDR tuning below the driver-reported range. The device and driver must support HF reception.";
             s.group = "Application options"; s.type = SettingType::Boolean;
             s.value = allowHfTuning_ ? "true" : "false";
             add(out, std::move(s), [this](const std::string& value) { allowHfTuning_ = value == "true"; });
+            query(out, "Automatic direct sampling", [&] {
+                const auto info=device_->getSettingInfo();
+                const auto direct=std::find_if(info.begin(),info.end(),[](const auto& arg) {
+                    return arg.key=="direct_samp" && std::find(arg.options.begin(),arg.options.end(),"0")!=arg.options.end() &&
+                           (std::find(arg.options.begin(),arg.options.end(),"1")!=arg.options.end() || std::find(arg.options.begin(),arg.options.end(),"2")!=arg.options.end());
+                });
+                if(direct==info.end()) return;
+                const bool supportsI=std::find(direct->options.begin(),direct->options.end(),"1")!=direct->options.end();
+                const bool supportsQ=std::find(direct->options.begin(),direct->options.end(),"2")!=direct->options.end();
+                if((directSamplingInput_=="1" && !supportsI) || (directSamplingInput_=="2" && !supportsQ)) directSamplingInput_=supportsQ?"2":"1";
+                Setting a; a.id="app:autoDirectSampling"; a.label="Automatic direct sampling (SoapyRTLSDR)";
+                a.description="Use the selected direct-sampling input below the switch frequency and normal sampling at or above it. Verify the receiver's HF input wiring; V4 and V4Lc do not need this setting.";
+                a.group="Application options"; a.type=SettingType::Boolean; a.value=autoDirectSampling_?"true":"false";
+                add(out,std::move(a),[this](const std::string& value) {
+                    const bool enabled=value=="true";
+                    if(!enabled) {autoDirectSampling_=false;return;}
+                    const auto center=device_->getFrequency(SOAPY_SDR_RX,channel_);
+                    autoDirectSampling_=true;
+                    try {setCenterForReceive(center,receiveFrequencyHint_.value_or(center));} catch(...) {autoDirectSampling_=false;throw;}
+                });
+                Setting threshold; threshold.id="app:directSamplingThreshold"; threshold.label="Direct sampling switch frequency";
+                threshold.description="Below this receive frequency, use the selected direct-sampling input when automatic switching is enabled.";
+                threshold.group="Application options"; threshold.type=SettingType::Real; threshold.presentation=Presentation::Frequency;
+                threshold.units="Hz"; threshold.value=number(directSamplingThresholdHz_); threshold.ranges={{1,1764000000,0}};
+                add(out,std::move(threshold),[this](const std::string& value) {
+                    const auto previous=directSamplingThresholdHz_; directSamplingThresholdHz_=numeric(value);
+                    if(!autoDirectSampling_) return;
+                    try { const auto center=device_->getFrequency(SOAPY_SDR_RX,channel_);setCenterForReceive(center,receiveFrequencyHint_.value_or(center)); }
+                    catch(...) {directSamplingThresholdHz_=previous;throw;}
+                });
+                Setting input;input.id="app:directSamplingInput";input.label="Automatic direct sampling input";
+                input.description="Choose the I or Q input connected to the receiver's HF path. RTL-SDR Blog V3 uses Q.";
+                input.group="Application options";input.type=SettingType::Choice;input.value=directSamplingInput_;
+                if(supportsI) input.choices.push_back({"1","I (I-ADC)"});
+                if(supportsQ) input.choices.push_back({"2","Q (Q-ADC)"});
+                add(out,std::move(input),[this](const std::string& value) {
+                    const auto previous=directSamplingInput_;directSamplingInput_=value;
+                    if(!autoDirectSampling_) return;
+                    try {const auto center=device_->getFrequency(SOAPY_SDR_RX,channel_);setCenterForReceive(center,receiveFrequencyHint_.value_or(center));}
+                    catch(...) {directSamplingInput_=previous;throw;}
+                });
+            });
         }
         query(out, "IQ sample rate", [&] { out.tuning.sampleRateHz = device_->getSampleRate(rx, ch); });
         query(out, "IQ bandwidth", [&] { out.tuning.bandwidthHz = device_->getBandwidth(rx, ch); });
@@ -314,9 +363,47 @@ public:
         });
         return out;
     }
-    void setCenterFrequency(double hz) override {
+    void setReceiveFrequencyHint(double hz) override { receiveFrequencyHint_=hz; }
+    bool receiveModeNeedsRetune(double hz) const override {
+        return autoDirectSampling_ && device_ && device_->readSetting("direct_samp") != (hz<directSamplingThresholdHz_?directSamplingInput_:"0");
+    }
+    TuningCapabilities tuningCapabilitiesForReceive(const TuningCapabilities& caps,double receiveHz) const override {
+        if(!autoDirectSampling_ || !device_ || receiveHz<directSamplingThresholdHz_) return caps;
+        auto result=caps;
+        const auto hardware=device_->getFrequencyRange(SOAPY_SDR_RX,channel_,"RF");
+        if(hardware.empty()) throw std::runtime_error("Cannot determine the tuner frequency range for automatic direct sampling");
+        result.centerRanges.clear();
+        for(const auto& available:caps.centerRanges) for(const auto& real:hardware) {
+            const auto lower=std::max(available.minimum,real.minimum());
+            const auto upper=std::min(available.maximum,real.maximum());
+            if(lower<=upper) result.centerRanges.push_back({lower,upper,0});
+        }
+        return result;
+    }
+    void setCenterFrequency(double hz) override { setCenterForReceive(hz,hz); }
+    void setCenterForReceive(double hz,double receiveHz) override {
         if (!device_) throw std::logic_error("No open device");
-        if (isRtlSdrDriver(driverKey_) && allowHfTuning_) {
+        if(autoDirectSampling_ && receiveHz>=directSamplingThresholdHz_) {
+            const auto available=device_->getFrequencyRange(SOAPY_SDR_RX,channel_,"RF");
+            if(std::none_of(available.begin(),available.end(),[hz](const auto& r){return hz>=r.minimum() && hz<=r.maximum();}))
+                throw std::out_of_range("Offset IQ center is outside the receiver tuning range");
+        }
+        std::string previousMode;
+        double previousCenter=0;
+        bool switching=false;
+        if(autoDirectSampling_) {
+            const std::string target=receiveHz<directSamplingThresholdHz_?directSamplingInput_:"0";
+            previousMode=device_->readSetting("direct_samp");
+            switching=previousMode!=target;
+            if(switching) previousCenter=device_->getFrequency(SOAPY_SDR_RX,channel_);
+        }
+        try {
+          if(switching) {
+            const std::string target=receiveHz<directSamplingThresholdHz_?directSamplingInput_:"0";
+            device_->writeSetting("direct_samp",target);
+            if(device_->readSetting("direct_samp")!=target) throw std::runtime_error("Automatic direct sampling could not be applied");
+          }
+          if (isRtlSdrDriver(driverKey_) && (allowHfTuning_ || autoDirectSampling_)) {
             const auto reported = device_->getFrequencyRange(SOAPY_SDR_RX, channel_, "RF");
             if (!reported.empty()) {
                 const auto lowest = std::min_element(reported.begin(), reported.end(),
@@ -327,9 +414,17 @@ public:
                     return;
                 }
             }
+          }
+          // Let the driver coordinate RF, LO and its internal DDC as appropriate.
+          device_->setFrequency(SOAPY_SDR_RX, channel_, hz);
+        } catch(...) {
+            const auto failure=std::current_exception();
+            if(switching) {
+                try { device_->writeSetting("direct_samp",previousMode); device_->setFrequency(SOAPY_SDR_RX,channel_,"RF",previousCenter); }
+                catch(...) { throw std::runtime_error("Automatic direct sampling failed and the previous receiver state could not be restored"); }
+            }
+            std::rethrow_exception(failure);
         }
-        // Let the driver coordinate RF, LO and its internal DDC as appropriate.
-        device_->setFrequency(SOAPY_SDR_RX, channel_, hz);
     }
     void refreshLiveSettings(Snapshot& snapshot) override {
         if (!device_) throw std::logic_error("No open device");

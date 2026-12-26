@@ -25,6 +25,7 @@ struct Setting {
     std::string group;
     Presentation presentation = Presentation::Automatic;
     ChangePolicy changePolicy = ChangePolicy::StoppedOnly;
+    bool editable = true;
 };
 struct DeviceInfo { std::string label; std::string profileId; };
 struct Snapshot {
@@ -63,6 +64,11 @@ public:
     // Read back cached controls after a live write without restarting the stream.
     virtual void refreshLiveSettings(Snapshot& snapshot) = 0;
     virtual void setCenterFrequency(double hz) = 0;
+    // Optional per-device receive policy; the generic SDR path is unchanged.
+    virtual void setReceiveFrequencyHint(double) {}
+    virtual bool receiveModeNeedsRetune(double) const { return false; }
+    virtual TuningCapabilities tuningCapabilitiesForReceive(const TuningCapabilities& caps, double) const { return caps; }
+    virtual void setCenterForReceive(double centerHz, double) { setCenterFrequency(centerHz); }
     virtual void startStream() = 0;
     virtual ReadResult readStream(std::span<IqSample> samples) = 0;
     virtual void stopStream() = 0;

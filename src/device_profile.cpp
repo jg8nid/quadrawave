@@ -18,7 +18,7 @@ QString channelKey(const std::string& id, std::size_t channel) {
 bool allowed(const Setting& setting) {
     return setting.presentation == Presentation::SampleRate || setting.presentation == Presentation::Bandwidth ||
         setting.presentation == Presentation::Gain || setting.id == "antenna" || setting.id == "agc" ||
-        setting.id.starts_with("device:") || setting.id.starts_with("channel:") || setting.id == "app:allowHfTuning";
+        setting.id.starts_with("device:") || setting.id.starts_with("channel:") || setting.id == "app:allowHfTuning" || setting.id == "app:autoDirectSampling" || setting.id == "app:directSamplingThreshold" || setting.id == "app:directSamplingInput";
 }
 bool validValue(const Setting& setting,const QString& value) {
     if(setting.type==SettingType::Choice)
@@ -54,7 +54,7 @@ void restoreDeviceProfile(Backend& backend, Snapshot& snapshot, const std::strin
     const auto values = stored.value(QStringLiteral("settings")).toMap();
     auto apply = [&](const Setting& setting) {
         const auto key = QString::fromStdString(setting.id);
-        if (!allowed(setting) || !values.contains(key)) return;
+        if (!allowed(setting) || !setting.editable || !values.contains(key)) return;
         const auto saved=values.value(key).toString();
         if(!validValue(setting,saved)) {snapshot.warnings.push_back("Restore " + setting.label + ": saved value is not supported");return;}
         const auto value = saved.toStdString();
@@ -68,7 +68,8 @@ void restoreDeviceProfile(Backend& backend, Snapshot& snapshot, const std::strin
         snapshot = backend.snapshot();
         snapshot.warnings.insert(snapshot.warnings.end(), warnings.begin(), warnings.end());
     };
-    for (const auto& setting : snapshot.settings) if (setting.id == "app:allowHfTuning") apply(setting);
+    for (const auto& setting : snapshot.settings) if (setting.id == "app:allowHfTuning" || setting.id == "app:directSamplingThreshold" || setting.id == "app:directSamplingInput") apply(setting);
+    for (const auto& setting : snapshot.settings) if (setting.id == "app:autoDirectSampling") apply(setting);
     refresh();
     for (auto presentation : {Presentation::SampleRate, Presentation::Bandwidth}) {
         for (const auto& setting : snapshot.settings) if (setting.presentation == presentation) apply(setting);
@@ -116,7 +117,7 @@ bool saveDeviceProfile(const Snapshot& snapshot, const std::string& id,std::opti
     for (const auto& s : snapshot.settings)
         if (allowed(s)) {
             const auto key=QString::fromStdString(s.id);
-            if(automatic && s.presentation==Presentation::Gain) {
+            if(!s.editable || (automatic && s.presentation==Presentation::Gain)) {
                 if(previous.contains(key)) values.insert(key,previous.value(key));
             } else values.insert(key, QString::fromStdString(s.value));
         }

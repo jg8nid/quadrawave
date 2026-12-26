@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Quadrawave VERSION 0.4.1 LANGUAGES CXX)
+project(Quadrawave VERSION 0.4.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -210,7 +210,7 @@ endif()
 
 if(BUILD_TESTING AND QUADRAWAVE_WITH_SOAPYSDR)
     add_executable(quadrawave_soapy_backend_test tests/soapy_backend_test.cpp src/soapy_backend.cpp
-        src/soapy_stream_setup.cpp src/stream_buffer_policy.cpp src/device_setting_policy.cpp)
+        src/soapy_stream_setup.cpp src/stream_buffer_policy.cpp src/device_setting_policy.cpp src/device_profile.cpp src/tuning_controller.cpp)
     target_include_directories(quadrawave_soapy_backend_test PRIVATE src)
     target_link_libraries(quadrawave_soapy_backend_test PRIVATE Qt6::Core)
     if(TARGET SoapySDR::SoapySDR)

@@ -59,6 +59,42 @@
 #include <limits>
 #include <bit>
 #include <cmath>
+#include <thread>
+
+struct AutoSamplingState {
+    std::atomic<bool> direct{true};
+    std::atomic<double> center{23950000};
+    std::atomic<int> starts{0};
+};
+class AutoSamplingTestBackend final : public qw::Backend {
+    std::shared_ptr<AutoSamplingState> state_;
+public:
+    explicit AutoSamplingTestBackend(std::shared_ptr<AutoSamplingState> state):state_(std::move(state)) {}
+    std::vector<qw::DeviceInfo> scan() override {return {{"Automatic sampling test",{}}};}
+    void open(std::size_t) override {}
+    void close() override {}
+    void selectChannel(std::size_t) override {}
+    qw::Snapshot snapshot() override {
+        qw::Snapshot s;s.deviceName="Automatic sampling test";s.channelCount=1;
+        s.tuning.centerHz=state_->center.load();s.tuning.sampleRateHz=1000000;s.tuning.bandwidthHz=1000000;
+        s.tuning.centerRanges={{0,200000000,0}};return s;
+    }
+    void write(const std::string&,const std::string&) override {throw std::logic_error("Not supported");}
+    void refreshLiveSettings(qw::Snapshot&) override {}
+    void setCenterFrequency(double hz) override {state_->center=hz;}
+    void setCenterForReceive(double center,double receive) override {state_->center=center;state_->direct=receive<24000000;}
+    bool receiveModeNeedsRetune(double hz) const override {return state_->direct.load()!=(hz<24000000);}
+    qw::TuningCapabilities tuningCapabilitiesForReceive(const qw::TuningCapabilities& caps,double hz) const override {
+        auto result=caps;if(hz>=24000000)result.centerRanges={{24000000,200000000,0}};return result;
+    }
+    void startStream() override {++state_->starts;}
+    qw::ReadResult readStream(std::span<qw::IqSample> samples) override {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        const auto count=std::min<std::size_t>(samples.size(),1024);
+        std::fill_n(samples.begin(),count,qw::IqSample{0.1f,0});return {qw::ReadKind::Samples,count};
+    }
+    void stopStream() override {}
+};
 
 // Reconstructed smoke tests. The older Git version is retained in tests/legacy;
 // it describes an earlier GUI and must be updated before it can be run again.
@@ -617,6 +653,31 @@ private slots:
         QTRY_COMPARE(worker.streamStatus().demod.dspAgcMode,qw::DspAgcMode::Middle);
         worker.setDspAgc(qw::DemodMode::AM,qw::DspAgcMode::Slow);
         QTRY_COMPARE(worker.streamStatus().demod.dspAgcMode,qw::DspAgcMode::Slow);
+    }
+    void autoSamplingBoundaryAndRecording() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        auto state=std::make_shared<AutoSamplingState>();std::optional<qw::Reply> reply;QObject receiver;
+        qw::DeviceWorker worker([&](qw::Reply result) {
+            QMetaObject::invokeMethod(&receiver,[&reply,result=std::move(result)]() mutable {reply=std::move(result);},Qt::QueuedConnection);
+        },{},[state]{return std::make_unique<AutoSamplingTestBackend>(state);});
+        worker.submit({qw::Operation::Scan});QTRY_VERIFY(reply.has_value());
+        reply.reset();worker.submit({qw::Operation::Open,0});QTRY_VERIFY(reply && reply->device);
+        QTRY_VERIFY(worker.streamStatus().received>0);
+        reply.reset();worker.submit({qw::Operation::StartRecording,0,{},dir.path().toStdString()});
+        QTRY_VERIFY(reply && reply->error.empty());QTRY_COMPARE(worker.streamStatus().recording.phase,qw::RecordingPhase::Recording);
+        qw::Command tune{qw::Operation::Tune};tune.receiveHz=24010000;tune.offsetMode=qw::OffsetMode::Auto;
+        const int startsBefore=state->starts.load();reply.reset();worker.submit(tune);
+        QTRY_VERIFY(reply.has_value());QVERIFY(!reply->error.empty());
+        QCOMPARE(worker.streamStatus().recording.phase,qw::RecordingPhase::Recording);
+        QVERIFY(state->direct.load());QCOMPARE(state->starts.load(),startsBefore);
+        reply.reset();worker.submit({qw::Operation::StopRecording});QTRY_VERIFY(reply && reply->error.empty());
+        QTRY_COMPARE(worker.streamStatus().recording.phase,qw::RecordingPhase::Completed);
+        reply.reset();worker.submit(tune);QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        QVERIFY(!state->direct.load());QVERIFY(state->center.load()>=24000000);
+        QVERIFY(reply->tuning && reply->tuning->receiveHz==24010000);
+        tune.receiveHz=23990000;reply.reset();worker.submit(tune);
+        QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        QVERIFY(state->direct.load());QVERIFY(reply->tuning && reply->tuning->receiveHz==23990000);
     }
     void sigmfPlaybackIgnoresHardwareOffset() {
         QTemporaryDir dir;QVERIFY(dir.isValid());

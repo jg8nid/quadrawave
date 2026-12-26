@@ -367,6 +367,34 @@ Squelch : %7%</translation>
     <context>
         <name>qw::MainWindow</name>
     <message>
+        <source>Automatic direct sampling input</source>
+        <translation>Entrée d’échantillonnage direct automatique</translation>
+    </message>
+    <message>
+        <source>Choose the I or Q input connected to the receiver's HF path. RTL-SDR Blog V3 uses Q.</source>
+        <translation>Choisissez l’entrée I ou Q reliée au circuit HF du récepteur. Le RTL-SDR Blog V3 utilise Q.</translation>
+    </message>
+    <message>
+        <source>Automatic direct sampling (SoapyRTLSDR)</source>
+        <translation>Échantillonnage direct automatique (SoapyRTLSDR)</translation>
+    </message>
+    <message>
+        <source>Direct sampling switch frequency</source>
+        <translation>Fréquence de basculement de l’échantillonnage direct</translation>
+    </message>
+    <message>
+        <source>Use the selected direct-sampling input below the switch frequency and normal sampling at or above it. Verify the receiver's HF input wiring; V4 and V4Lc do not need this setting.</source>
+        <translation>Utilise l’entrée d’échantillonnage direct choisie sous la fréquence de commutation, puis l’échantillonnage normal. Vérifiez le câblage HF ; ce réglage est inutile pour les V4 et V4Lc.</translation>
+    </message>
+    <message>
+        <source>Below this receive frequency, use the selected direct-sampling input when automatic switching is enabled.</source>
+        <translation>Lorsque la commutation automatique est active, utilise l’entrée d’échantillonnage direct choisie sous cette fréquence.</translation>
+    </message>
+    <message>
+        <source>Controlled by automatic direct sampling. Disable it to change this setting manually.</source>
+        <translation>Contrôlé par l’échantillonnage direct automatique. Désactivez-le pour modifier ce réglage manuellement.</translation>
+    </message>
+    <message>
         <source>&amp;Help</source>
         <translation>&amp;Aide</translation>
     </message>
@@ -1880,6 +1908,22 @@ Pas : %4 Hz · Origine : %5 Hz</translation>
     </context>
 <context>
     <name>BackendErrors</name>
+    <message>
+        <source>Disable automatic direct sampling before changing direct sampling manually</source>
+        <translation>Désactivez la commutation automatique avant de modifier manuellement l’échantillonnage direct</translation>
+    </message>
+    <message>
+        <source>Automatic direct sampling could not be applied</source>
+        <translation>Impossible d’appliquer l’échantillonnage direct automatique</translation>
+    </message>
+    <message>
+        <source>Cannot determine the tuner frequency range for automatic direct sampling</source>
+        <translation>Impossible de déterminer la plage de fréquences du tuner pour l’échantillonnage direct automatique</translation>
+    </message>
+    <message>
+        <source>Automatic direct sampling failed and the previous receiver state could not be restored</source>
+        <translation>L’échantillonnage direct automatique a échoué et l’état précédent du récepteur n’a pas pu être rétabli</translation>
+    </message>
     <message>
         <source>No DC-free offset fits the IQ band and receiver tuning range</source>
         <translation>Aucun décalage sans composante continue ne tient dans la bande IQ et la plage d’accord</translation>

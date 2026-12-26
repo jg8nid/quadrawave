@@ -367,6 +367,34 @@ Rauschsperre: %7%</translation>
     <context>
         <name>qw::MainWindow</name>
     <message>
+        <source>Automatic direct sampling input</source>
+        <translation>Eingang für automatisches Direct Sampling</translation>
+    </message>
+    <message>
+        <source>Choose the I or Q input connected to the receiver's HF path. RTL-SDR Blog V3 uses Q.</source>
+        <translation>Den mit dem HF-Pfad verbundenen I- oder Q-Eingang wählen. RTL-SDR Blog V3 verwendet Q.</translation>
+    </message>
+    <message>
+        <source>Automatic direct sampling (SoapyRTLSDR)</source>
+        <translation>Automatisches Direct Sampling (SoapyRTLSDR)</translation>
+    </message>
+    <message>
+        <source>Direct sampling switch frequency</source>
+        <translation>Umschaltfrequenz für Direct Sampling</translation>
+    </message>
+    <message>
+        <source>Use the selected direct-sampling input below the switch frequency and normal sampling at or above it. Verify the receiver's HF input wiring; V4 and V4Lc do not need this setting.</source>
+        <translation>Unterhalb der Umschaltfrequenz den gewählten Direct-Sampling-Eingang verwenden, darüber normales Sampling. HF-Eingangsverdrahtung prüfen; für V4 und V4Lc nicht erforderlich.</translation>
+    </message>
+    <message>
+        <source>Below this receive frequency, use the selected direct-sampling input when automatic switching is enabled.</source>
+        <translation>Bei automatischer Umschaltung wird unterhalb dieser Empfangsfrequenz der gewählte Direct-Sampling-Eingang verwendet.</translation>
+    </message>
+    <message>
+        <source>Controlled by automatic direct sampling. Disable it to change this setting manually.</source>
+        <translation>Wird durch automatisches Direct Sampling gesteuert. Zum manuellen Ändern die Automatik deaktivieren.</translation>
+    </message>
+    <message>
         <source>&amp;Help</source>
         <translation>&amp;Hilfe</translation>
     </message>
@@ -1880,6 +1908,22 @@ Schrittweite: %4 Hz · Ursprung: %5 Hz</translation>
     </context>
 <context>
     <name>BackendErrors</name>
+    <message>
+        <source>Disable automatic direct sampling before changing direct sampling manually</source>
+        <translation>Vor dem manuellen Ändern des Direct Sampling die automatische Umschaltung deaktivieren</translation>
+    </message>
+    <message>
+        <source>Automatic direct sampling could not be applied</source>
+        <translation>Automatisches Direct Sampling konnte nicht angewendet werden</translation>
+    </message>
+    <message>
+        <source>Cannot determine the tuner frequency range for automatic direct sampling</source>
+        <translation>Der Tunerfrequenzbereich für automatisches Direct Sampling kann nicht ermittelt werden</translation>
+    </message>
+    <message>
+        <source>Automatic direct sampling failed and the previous receiver state could not be restored</source>
+        <translation>Automatisches Direct Sampling ist fehlgeschlagen und der vorherige Empfängerzustand konnte nicht wiederhergestellt werden</translation>
+    </message>
     <message>
         <source>No DC-free offset fits the IQ band and receiver tuning range</source>
         <translation>Kein DC-freier Versatz passt in das IQ-Band und den Abstimmbereich</translation>

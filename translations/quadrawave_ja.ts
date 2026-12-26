@@ -298,6 +298,34 @@ DSP AGC: %6
 <context>
     <name>qw::MainWindow</name>
     <message>
+        <source>Automatic direct sampling input</source>
+        <translation>自動ダイレクトサンプリング入力</translation>
+    </message>
+    <message>
+        <source>Choose the I or Q input connected to the receiver's HF path. RTL-SDR Blog V3 uses Q.</source>
+        <translation>受信機の HF 経路に接続された I または Q 入力を選択します。RTL-SDR Blog V3 では Q を使用します。</translation>
+    </message>
+    <message>
+        <source>Automatic direct sampling (SoapyRTLSDR)</source>
+        <translation>自動ダイレクトサンプリング（SoapyRTLSDR）</translation>
+    </message>
+    <message>
+        <source>Direct sampling switch frequency</source>
+        <translation>ダイレクトサンプリング切替周波数</translation>
+    </message>
+    <message>
+        <source>Use the selected direct-sampling input below the switch frequency and normal sampling at or above it. Verify the receiver's HF input wiring; V4 and V4Lc do not need this setting.</source>
+        <translation>切替周波数未満では選択した入力でダイレクトサンプリングし、それ以上では通常サンプリングを使用します。受信機の HF 入力配線を確認してください。V4／V4Lc では不要です。</translation>
+    </message>
+    <message>
+        <source>Below this receive frequency, use the selected direct-sampling input when automatic switching is enabled.</source>
+        <translation>自動切替が有効な場合、この受信周波数未満で選択した入力のダイレクトサンプリングを使用します。</translation>
+    </message>
+    <message>
+        <source>Controlled by automatic direct sampling. Disable it to change this setting manually.</source>
+        <translation>自動ダイレクトサンプリングで制御中です。手動で変更するには自動切替を無効にしてください。</translation>
+    </message>
+    <message>
         <source>&amp;Help</source>
         <translation>ヘルプ(&amp;H)</translation>
     </message>
@@ -1583,6 +1611,22 @@ Step: %4 Hz · Origin: %5 Hz</source>
 </context>
 <context>
     <name>BackendErrors</name>
+    <message>
+        <source>Disable automatic direct sampling before changing direct sampling manually</source>
+        <translation>ダイレクトサンプリングを手動で変更する前に自動切替を無効にしてください</translation>
+    </message>
+    <message>
+        <source>Automatic direct sampling could not be applied</source>
+        <translation>自動ダイレクトサンプリングを適用できませんでした</translation>
+    </message>
+    <message>
+        <source>Cannot determine the tuner frequency range for automatic direct sampling</source>
+        <translation>自動ダイレクトサンプリング用のチューナー周波数範囲を取得できません</translation>
+    </message>
+    <message>
+        <source>Automatic direct sampling failed and the previous receiver state could not be restored</source>
+        <translation>自動ダイレクトサンプリングに失敗し、受信機を以前の状態に戻せませんでした</translation>
+    </message>
     <message>
         <source>No DC-free offset fits the IQ band and receiver tuning range</source>
         <translation>IQ帯域と受信機の同調範囲内に、DCを避けるオフセットを設定できません</translation>

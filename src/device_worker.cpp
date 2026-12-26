@@ -175,8 +175,8 @@ private:
 };
 }
 
-DeviceWorker::DeviceWorker(Callback callback,AfSinkFactory audioFactory)
-    : callback_(std::move(callback)), audioFactory_(std::move(audioFactory)), thread_([this](std::stop_token stop) { run(stop); }) {}
+DeviceWorker::DeviceWorker(Callback callback,AfSinkFactory audioFactory,BackendFactory backendFactory)
+    : callback_(std::move(callback)), audioFactory_(std::move(audioFactory)), backendFactory_(std::move(backendFactory)), thread_([this](std::stop_token stop) { run(stop); }) {}
 DeviceWorker::~DeviceWorker() {
     thread_.request_stop();
     ready_.notify_all();
@@ -281,6 +281,12 @@ void DeviceWorker::run(std::stop_token stop) {
         lastReceived = 0;
         publish();
     };
+    const auto planForReceive = [&](double hz,bool force,OffsetPolicy policy) {
+        if(replaying || !backend || !cachedSnapshot) return tuning.plan(hz,force,policy);
+        auto planner=tuning;
+        planner.synchronize(backend->tuningCapabilitiesForReceive(cachedSnapshot->tuning,hz));
+        return planner.plan(hz,force,policy);
+    };
     while (!stop.stop_requested()) {
         std::optional<Command> command;
         {
@@ -357,7 +363,8 @@ void DeviceWorker::run(std::stop_token stop) {
         std::optional<OffsetPolicy> pendingOffsetPolicy;
         std::shared_ptr<DemodConfig> pendingBookmarkConfig;
         try {
-            if (!backend && command->operation!=Operation::OpenSigmf) backend = makeBackend();
+            if (!backend && command->operation!=Operation::OpenSigmf) backend = backendFactory_ ? backendFactory_() : makeBackend();
+            if(opened && backend && tuning.state().receiveHz) backend->setReceiveFrequencyHint(*tuning.state().receiveHz);
             const bool recordingBusy = recorder && recorder->status().busy();
             if (session && (command->operation == Operation::Write || command->operation == Operation::SelectChannel)) {
                 const bool live = command->operation == Operation::Write && cachedSnapshot &&
@@ -438,10 +445,10 @@ void DeviceWorker::run(std::stop_token stop) {
                     auto policyCommand=*command;
                     if(command->operation==Operation::SetDemodBandwidth) {policyCommand.mode=demodConfig->mode;policyCommand.ecssSideband=demodConfig->ecssSideband;}
                     const auto policy=offsetPolicy(policyCommand,{});
-                    const auto plan=tuning.plan(*tuning.state().receiveHz,false,policy);
+                    const auto plan=planForReceive(*tuning.state().receiveHz,false,policy);
                     if(plan.newCenterHz) {
                         if(recordingBusy)throw std::logic_error("Stop SigMF recording before changing the IQ center");
-                        refresh=true;halt();backend->setCenterFrequency(*plan.newCenterHz);
+                        refresh=true;halt();backend->setCenterForReceive(*plan.newCenterHz,*tuning.state().receiveHz);
                         cachedSnapshot=backend->snapshot();tuning.synchronize(cachedSnapshot->tuning);tuning.commit(plan,policy);
                         startIq();offsetRetunedForDemod=true;
                     }
@@ -476,10 +483,10 @@ void DeviceWorker::run(std::stop_token stop) {
                     if(!replaying && command->offsetMode!=OffsetMode::Off && tuning.state().receiveHz) {
                         auto policyCommand=*command;policyCommand.mode=demodConfig->mode;policyCommand.bandwidthHz=demodConfig->bandwidth;
                         const auto policy=offsetPolicy(policyCommand,{});
-                        const auto plan=tuning.plan(*tuning.state().receiveHz,false,policy);
+                        const auto plan=planForReceive(*tuning.state().receiveHz,false,policy);
                         if(plan.newCenterHz) {
                             if(recordingBusy)throw std::logic_error("Stop SigMF recording before changing the IQ center");
-                            refresh=true;halt();backend->setCenterFrequency(*plan.newCenterHz);
+                            refresh=true;halt();backend->setCenterForReceive(*plan.newCenterHz,*tuning.state().receiveHz);
                             cachedSnapshot=backend->snapshot();tuning.synchronize(cachedSnapshot->tuning);tuning.commit(plan,policy);
                             startIq();offsetRetunedForDemod=true;
                         }
@@ -569,13 +576,13 @@ void DeviceWorker::run(std::stop_token stop) {
                 // Recorded IQ has a fixed center; hardware offset policies cannot
                 // retune it and must not block tuning within the recorded band.
                 if(replaying) policy.mode=OffsetMode::Off;
-                auto plan = tuning.plan(target, forceCenter,policy);
+                auto plan = planForReceive(target, forceCenter,policy);
                 const auto mode=command->bookmarkTune?command->mode:demodConfig?demodConfig->mode:command->mode;
                 const auto width=command->bookmarkTune?command->bandwidthHz:demodConfig?demodConfig->bandwidth:command->bandwidthHz;
                 const auto low=command->bookmarkTune?command->ssbLowCut:demodConfig?demodConfig->ssbLowCut:command->ssbLowCut;
                 if((demodConfig || command->bookmarkTune) && !plan.newCenterHz && tuning.state().centerHz && tuning.state().usableHalfWidthHz &&
                     !passbandFits(mode,target-*tuning.state().centerHz,width,*tuning.state().usableHalfWidthHz,low)) {
-                    plan=tuning.plan(target,true,policy);
+                    plan=planForReceive(target,true,policy);
                     if(!plan.newCenterHz) throw std::logic_error("Demodulation passband is outside the usable IQ band");
                 }
                 if(command->bookmarkTune && tuning.state().usableHalfWidthHz) {
@@ -592,11 +599,20 @@ void DeviceWorker::run(std::stop_token stop) {
                         pendingBookmarkConfig->generation=++demodGeneration;
                     }
                 }
+                if (!replaying && !plan.newCenterHz && backend->receiveModeNeedsRetune(target)) {
+                    if(!tuning.state().centerHz) throw std::logic_error("No receive frequency is known");
+                    plan=planForReceive(target,true,policy);
+                    if(!plan.newCenterHz) plan.newCenterHz=*tuning.state().centerHz;
+                    const auto caps=backend->tuningCapabilitiesForReceive(cachedSnapshot->tuning,target);
+                    if(std::none_of(caps.centerRanges.begin(),caps.centerRanges.end(),[&](const auto& range) {
+                        return *plan.newCenterHz>=range.minimum && *plan.newCenterHz<=range.maximum;
+                    })) throw std::out_of_range("The receiver cannot center its IQ band on this frequency");
+                }
                 if (plan.newCenterHz) {
                     if(recordingBusy) throw std::logic_error("Stop SigMF recording before changing the IQ center");
                     refresh = true;
                     halt(); // Always re-query even if a driver setter fails.
-                    backend->setCenterFrequency(*plan.newCenterHz);
+                    backend->setCenterForReceive(*plan.newCenterHz,target);
                     pendingTune = plan;
                     pendingOffsetPolicy=policy;
                 } else tuning.commit(plan,policy);
@@ -655,9 +671,9 @@ void DeviceWorker::run(std::stop_token stop) {
                 if(restoreProfile && command->operation==Operation::Open && command->offsetMode!=OffsetMode::Off && tuning.state().receiveHz) {
                     try {
                         const auto target=savedReceiveFrequency(profileId,cachedSnapshot->channel).value_or(*tuning.state().receiveHz);
-                        const auto initial=tuning.plan(target,true,offsetPolicy(*command,demodConfig));
+                        const auto initial=planForReceive(target,true,offsetPolicy(*command,demodConfig));
                         if(initial.newCenterHz) {
-                            backend->setCenterFrequency(*initial.newCenterHz);
+                            backend->setCenterForReceive(*initial.newCenterHz,target);
                             auto warnings=std::move(cachedSnapshot->warnings);cachedSnapshot=backend->snapshot();
                             cachedSnapshot->warnings.insert(cachedSnapshot->warnings.end(),warnings.begin(),warnings.end());
                             tuning.synchronize(cachedSnapshot->tuning);tuning.commit(initial,offsetPolicy(*command,demodConfig));

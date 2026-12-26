@@ -35,7 +35,8 @@ struct Command {
 class DeviceWorker {
 public:
     using Callback = std::function<void(Reply)>;
-    explicit DeviceWorker(Callback callback,AfSinkFactory audioFactory={});
+    using BackendFactory = std::function<std::unique_ptr<Backend>()>;
+    explicit DeviceWorker(Callback callback,AfSinkFactory audioFactory={},BackendFactory backendFactory={});
     ~DeviceWorker();
     DeviceWorker(const DeviceWorker&) = delete;
     DeviceWorker& operator=(const DeviceWorker&) = delete;
@@ -74,6 +75,7 @@ private:
     void run(std::stop_token stop);
     Callback callback_;
     const AfSinkFactory audioFactory_;
+    const BackendFactory backendFactory_;
     std::mutex mutex_;
     mutable std::mutex statusMutex_;
     StreamStatus streamStatus_;

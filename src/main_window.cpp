@@ -1686,7 +1686,7 @@ void MainWindow::refreshControls() {
     audioRecordingFormat_->setEnabled(!busy_ && !audioRecordingBusy);
     startAudioRecording_->setEnabled(!busy_ && !audioRecordingBusy && !audioRecordingDirectory_.isEmpty() && worker_ && worker_->streamStatus().demod.active);
     stopAudioRecording_->setEnabled(!busy_ && audioRecordingPhase_==RecordingPhase::Recording);
-    for (auto* control : stoppedOnlyControls_) control->setEnabled(!recordingBusy);
+    for (auto* control : stoppedOnlyControls_) control->setEnabled(!recordingBusy && !control->property("settingReadOnly").toBool());
     startDemod_->setEnabled(!busy_ && (streaming_ || (playback && playbackEnded_)) && !demodRunning_);
     stopDemod_->setEnabled(!busy_ && demodRunning_);
     audioSink_->setEnabled(!busy_);
@@ -2308,6 +2308,8 @@ void MainWindow::renderSettings(const std::optional<Snapshot>& snapshot) {
                 it = groups.emplace(setting.group, form).first;
             }
             auto* wrapper = new QWidget(content);
+            wrapper->setProperty("settingReadOnly",!setting.editable);
+            wrapper->setEnabled(setting.editable);
             if (setting.changePolicy == ChangePolicy::StoppedOnly) stoppedOnlyControls_.push_back(wrapper);
             auto* field = new QHBoxLayout(wrapper); field->setContentsMargins(0, 0, 0, 0);
             auto submit = [this, wrapper, setting](const std::string& value) {
@@ -2415,11 +2417,18 @@ void MainWindow::renderSettings(const std::optional<Snapshot>& snapshot) {
             auto tooltip = description(setting);
             if (setting.id == "app:allowHfTuning")
                 tooltip = tr("Allow RTL-SDR tuning below the driver-reported range. The device and driver must support HF reception.");
+            if (setting.id == "app:autoDirectSampling")
+                tooltip = tr("Use the selected direct-sampling input below the switch frequency and normal sampling at or above it. Verify the receiver's HF input wiring; V4 and V4Lc do not need this setting.");
+            if (setting.id == "app:directSamplingThreshold")
+                tooltip = tr("Below this receive frequency, use the selected direct-sampling input when automatic switching is enabled.");
+            if (setting.id == "app:directSamplingInput")
+                tooltip = tr("Choose the I or Q input connected to the receiver's HF path. RTL-SDR Blog V3 uses Q.");
+            if (!setting.editable) tooltip=tr("Controlled by automatic direct sampling. Disable it to change this setting manually.");
             if (!tooltip.isEmpty()) tooltip += '\n';
             tooltip += setting.changePolicy == ChangePolicy::Live ? tr("Adjustable during IQ acquisition.") : tr("Automatically restarts IQ acquisition; unavailable while recording.");
             wrapper->setToolTip(tooltip);
             const auto units = displayUnits(setting);
-            const auto label=(setting.id == "app:allowHfTuning" ? tr("Allow HF tuning below reported range") : q(setting.label)) + (units.isEmpty() ? QString{} : QStringLiteral(" (%1)").arg(units));
+            const auto label=(setting.id == "app:allowHfTuning" ? tr("Allow HF tuning below reported range") : setting.id=="app:autoDirectSampling" ? tr("Automatic direct sampling (SoapyRTLSDR)") : setting.id=="app:directSamplingThreshold" ? tr("Direct sampling switch frequency") : setting.id=="app:directSamplingInput" ? tr("Automatic direct sampling input") : q(setting.label)) + (units.isEmpty() ? QString{} : QStringLiteral(" (%1)").arg(units));
             if(wideSlider) { it->second->addRow(new QLabel(label,content)); it->second->addRow(wrapper); }
             else it->second->addRow(label,wrapper);
         }
