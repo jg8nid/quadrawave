@@ -2149,7 +2149,7 @@ void MainWindow::renderStreamStatus() {
     const auto& rec = state.recording;
     recordingPhase_ = rec.phase;
     const auto& audioRec=state.audioRecording;audioRecordingPhase_=audioRec.phase;
-    const auto updateDetails=[this](bool audio,const RecordingStatus& status,RecordingDetails& details,QLabel* indicator) {
+    const auto updateDetails=[this,&state](bool audio,const RecordingStatus& status,RecordingDetails& details,QLabel* indicator) {
         const auto startOp=audio?Operation::StartAudioRecording:Operation::StartRecording;
         if(busy_ && pendingOperation_ && *pendingOperation_==startOp) return;
         if(details.startFailed) {
@@ -2188,6 +2188,8 @@ void MainWindow::renderStreamStatus() {
             text+=QStringLiteral("\n")+tr("Format: %1").arg(details.format);
         }
         if(!details.error.isEmpty() && status.phase!=RecordingPhase::Failed) text+=QStringLiteral("\n")+tr("Error: %1").arg(details.error);
+        if(!audio && (status.rtlTimestampWorkaround || (state.active && state.rtlTimestampWorkaround)))
+            text+=QStringLiteral("\n")+tr("Possible SoapyRTLSDR timestamp bug: compatibility correction is active. Timestamp-only loss detection is not conclusive.");
         setDisplayText(audio?audioRecordingStatusLabel_:recordingStatusLabel_,text);
     };
     updateDetails(true,audioRec,audioDetails_,audioRecordingIndicator_);

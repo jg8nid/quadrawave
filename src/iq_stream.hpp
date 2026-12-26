@@ -22,6 +22,7 @@ struct ReadResult {
     std::optional<long long> hardwareTimeNs;
     bool endAbrupt = false;
     bool endBurst = false;
+    bool rtlTimestampWorkaround = false;
 };
 struct IqBlock {
     std::array<IqSample, iqBlockSize> samples;
@@ -32,6 +33,7 @@ struct IqBlock {
     double receiveHz = 0;
     std::optional<long long> hardwareTimeNs;
     bool discontinuity = false; // Unknown hardware loss is not included in firstSample.
+    bool rtlTimestampWorkaround = false;
 };
 
 // Exactly one producer and one consumer. Slots remain owned by the consumer
@@ -74,6 +76,7 @@ struct RecordingStatus {
     std::uint64_t samples = 0;
     std::uint8_t bytesPerSample = 0;
     std::string basePath, error;
+    bool rtlTimestampWorkaround = false;
     [[nodiscard]] bool busy() const noexcept {
         return phase == RecordingPhase::Recording || phase == RecordingPhase::Finalizing;
     }
@@ -130,6 +133,7 @@ struct DemodStatus {
 };
 struct StreamStatus {
     bool active = false;
+    bool rtlTimestampWorkaround = false;
     std::uint64_t received = 0, consumed = 0, queueDropped = 0;
     std::uint64_t overflows = 0, corruptions = 0, timeouts = 0, zeroReads = 0;
     double measuredRate = 0; // Most recent reporting interval.

@@ -3,6 +3,7 @@
 #include "device_display_name.hpp"
 #include "soapy_stream_setup.hpp"
 #include "rtl_frequency_policy.hpp"
+#include "rtl_timestamp_compat.hpp"
 #include <SoapySDR/Device.hpp>
 #include <SoapySDR/Constants.h>
 #include <SoapySDR/Formats.h>
@@ -56,6 +57,7 @@ class SoapyBackend final : public Backend {
     std::size_t mtu_ = 0;
     bool streamFaulted_ = false;
     bool allowHfTuning_ = false;
+    RtlTimestampCompat rtlTimestamp_;
     std::string name_, driverKey_;
     DeviceSettingPolicy settingPolicy_;
     std::size_t channel_ = 0;
@@ -182,6 +184,7 @@ public:
     void startStream() override {
         if (!device_ || stream_) throw std::logic_error("Cannot start RX stream");
         if (streamFaulted_) throw std::logic_error("Previous stream cleanup failed; close and reopen the receiver");
+        const double timestampRate=driverKey_=="RTLSDR" ? device_->getSampleRate(SOAPY_SDR_RX,channel_) : 0;
         auto* next = setupRxStream(*device_,channel_);
         if (!next) throw std::runtime_error("SoapySDR setupStream returned no stream");
         try {
@@ -194,6 +197,7 @@ public:
             throw;
         }
         stream_ = next;
+        rtlTimestamp_.reset(timestampRate, driverKey_=="RTLSDR");
     }
     ReadResult readStream(std::span<IqSample> samples) override {
         if (!stream_) throw std::logic_error("RX stream is not active");
@@ -204,13 +208,14 @@ public:
         const int result = device_->readStream(stream_, buffers, limit, flags, timeNs, 100000);
         if (result == SOAPY_SDR_TIMEOUT) return {};
         if (result == 0) return {ReadKind::Empty, 0, {}, false, false};
-        if (result == SOAPY_SDR_OVERFLOW) return {ReadKind::Overflow, 0, {}, false, false};
-        if (result == SOAPY_SDR_CORRUPTION) return {ReadKind::Corruption, 0, {}, false, false};
+        if (result == SOAPY_SDR_OVERFLOW) { rtlTimestamp_.discontinuity(); return {ReadKind::Overflow, 0, {}, false, false}; }
+        if (result == SOAPY_SDR_CORRUPTION) { rtlTimestamp_.discontinuity(); return {ReadKind::Corruption, 0, {}, false, false}; }
         if (result < 0) throw std::runtime_error(std::string("readStream: ") + SoapySDR_errToStr(result));
         if (static_cast<std::size_t>(result) > limit) throw std::runtime_error("Driver returned an invalid IQ sample count");
-        return {ReadKind::Samples, static_cast<std::size_t>(result),
-            (flags & SOAPY_SDR_HAS_TIME) ? std::optional<long long>{timeNs} : std::nullopt,
-            (flags & SOAPY_SDR_END_ABRUPT) != 0, (flags & SOAPY_SDR_END_BURST) != 0};
+        const auto time=rtlTimestamp_.process((flags & SOAPY_SDR_HAS_TIME) ? std::optional<long long>{timeNs} : std::nullopt,
+            static_cast<std::size_t>(result), (flags & SOAPY_SDR_MORE_FRAGMENTS)!=0);
+        return {ReadKind::Samples, static_cast<std::size_t>(result), time,
+            (flags & SOAPY_SDR_END_ABRUPT) != 0, (flags & SOAPY_SDR_END_BURST) != 0,rtlTimestamp_.active()};
     }
     void stopStream() override {
         if (!stream_) return;

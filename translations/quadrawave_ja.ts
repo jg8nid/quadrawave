@@ -1317,6 +1317,10 @@ When adding, identical bookmarks and band plans with an existing ID are skipped.
         <translation>記録を終了処理中…</translation>
     </message>
     <message>
+        <source>Possible SoapyRTLSDR timestamp bug: compatibility correction is active. Timestamp-only loss detection is not conclusive.</source>
+        <translation>SoapyRTLSDR のタイムスタンプに既知の問題がある可能性があります。互換補正を適用中です。タイムスタンプだけではデータ欠落を確実に検出できません。</translation>
+    </message>
+    <message>
         <location line="+1"/>
         <source>Recording saved</source>
         <translation>記録を保存しました</translation>

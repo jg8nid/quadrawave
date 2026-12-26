@@ -43,6 +43,7 @@ struct SigmfRecorder::Impl {
     IqRecordingFormat format;
     std::atomic<bool> ending{false}, done{false};
     std::atomic<std::uint64_t> written{0};
+    std::atomic<bool> rtlTimestampWorkaround{false};
     mutable std::mutex mutex;
     std::string reason, error;
     QDateTime firstArrival; // producer sets before publishing first block
@@ -135,6 +136,7 @@ struct SigmfRecorder::Impl {
                 {QStringLiteral("core:description"), QStringLiteral("First sample UTC estimated from host read arrival; not hardware UTC.") +
                     (format==IqRecordingFormat::Ci16?QStringLiteral(" IQ components scaled by 32768, rounded and clipped to signed 16-bit."):
                      format==IqRecordingFormat::Ci8?QStringLiteral(" IQ components scaled by 128, rounded and clipped to signed 8-bit."):QString{}) +
+                    (rtlTimestampWorkaround.load(std::memory_order_relaxed) ? QStringLiteral(" Possible SoapyRTLSDR timestamp bug: compatibility correction applied; timestamp-only loss detection is not conclusive.") : QString{}) +
                     (stopReason.empty() ? QString{} : QStringLiteral(" Recording ended early: ") + QString::fromStdString(stopReason))}
             };
             QJsonObject capture{
@@ -179,6 +181,7 @@ void SigmfRecorder::finish(std::string reason) { impl_->finish(std::move(reason)
 void SigmfRecorder::join() { if (impl_->thread.joinable()) impl_->thread.join(); }
 void SigmfRecorder::enqueue(const IqBlock& block) {
     if (!accepting()) return;
+    if(block.rtlTimestampWorkaround) impl_->rtlTimestampWorkaround.store(true,std::memory_order_relaxed);
     if (block.hardwareTimeNs && impl_->nextTime &&
         std::abs(static_cast<double>(*block.hardwareTimeNs) - static_cast<double>(*impl_->nextTime)) > 2.0e9 / impl_->rate) {
         finish("Hardware timestamp discontinuity");
@@ -214,6 +217,7 @@ RecordingStatus SigmfRecorder::status() const {
     out.samples = impl_->written.load(std::memory_order_relaxed);
     out.bytesPerSample=impl_->format==IqRecordingFormat::Cf32?8:impl_->format==IqRecordingFormat::Ci16?4:2;
     out.basePath = impl_->base.toStdString();
+    out.rtlTimestampWorkaround = impl_->rtlTimestampWorkaround.load(std::memory_order_relaxed);
     const bool done = impl_->done.load(std::memory_order_acquire);
     { std::lock_guard lock(impl_->mutex); out.error = done ? impl_->error : impl_->reason; }
     out.phase = done ? (out.error.empty() ? RecordingPhase::Completed : RecordingPhase::Failed)

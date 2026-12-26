@@ -1414,6 +1414,10 @@ Lors de l'ajout, les signets identiques et les plans de bandes dont l'identifian
             <translation>Finalisation de l'enregistrement…</translation>
         </message>
         <message>
+        <source>Possible SoapyRTLSDR timestamp bug: compatibility correction is active. Timestamp-only loss detection is not conclusive.</source>
+        <translation>Possible anomalie des horodatages SoapyRTLSDR : la correction de compatibilité est active. Les horodatages seuls ne permettent pas de détecter sûrement les pertes de données.</translation>
+    </message>
+    <message>
             <location line="-60"></location>
             <location line="+61"></location>
             <source>Recording saved</source>

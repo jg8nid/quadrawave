@@ -1,3 +1,10 @@
+quadrawave (0.4.1-1) unstable; urgency=medium
+
+  * Work around legacy SoapyRTLSDR timestamp errors during IQ recording.
+  * Show and retain a warning when timestamp compatibility correction is used.
+
+ -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Sun, 27 Dec 2026 04:35:46 +0900
+
 quadrawave (0.4.0-1) unstable; urgency=medium
 
   * Add a demodulated-signal FFT and optional per-mode AF filters.

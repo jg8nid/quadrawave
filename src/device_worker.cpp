@@ -298,6 +298,7 @@ void DeviceWorker::run(std::stop_token stop) {
                 if(replaying && !slot) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); continue; }
                 auto& block = slot ? *slot : discard;
                 const auto result = backend->readStream(block.samples);
+                if(result.rtlTimestampWorkaround) status.rtlTimestampWorkaround=true;
                 switch (result.kind) {
                 case ReadKind::EndOfStream:
                     if(!replaying) throw std::runtime_error("Unexpected end of RX stream");
@@ -320,6 +321,7 @@ void DeviceWorker::run(std::stop_token stop) {
                     block.receiveHz = tuning.state().receiveHz.value_or(block.centerHz);
                     block.sampleRateHz = *cachedSnapshot->tuning.sampleRateHz;
                     block.hardwareTimeNs = result.hardwareTimeNs;
+                    block.rtlTimestampWorkaround = result.rtlTimestampWorkaround;
                     block.discontinuity = gap;
                     status.received += result.count;
                     if (recorder) recorder->enqueue(block); // Before DSP queue publication/reuse.

@@ -1414,6 +1414,10 @@ Beim Hinzufügen werden identische Lesezeichen und Bandpläne mit vorhandener ID
             <translation>Aufnahme wird abgeschlossen…</translation>
         </message>
         <message>
+        <source>Possible SoapyRTLSDR timestamp bug: compatibility correction is active. Timestamp-only loss detection is not conclusive.</source>
+        <translation>Möglicher SoapyRTLSDR-Zeitstempelfehler: Die Kompatibilitätskorrektur ist aktiv. Datenverluste lassen sich anhand der Zeitstempel allein nicht sicher erkennen.</translation>
+    </message>
+    <message>
             <location line="-60"></location>
             <location line="+61"></location>
             <source>Recording saved</source>

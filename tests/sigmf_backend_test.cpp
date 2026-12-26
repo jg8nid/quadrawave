@@ -1,5 +1,6 @@
 #include "sigmf_backend.hpp"
 #include "sigmf_recorder.hpp"
+#include "rtl_timestamp_compat.hpp"
 #include "test_support.hpp"
 #include <QCoreApplication>
 #include <QFile>
@@ -81,6 +82,35 @@ void discontinuityFlushesPending(const QString& directory) {
     QFile data(QString::fromStdString(status.basePath)+".sigmf-data");
     check(data.open(QIODevice::ReadOnly) && data.readAll()==QByteArray::fromHex("40e040e040e0"),"Pending IQ was not flushed on discontinuity");
 }
+void recordsTimestampWarning(const QString& directory) {
+    qw::SigmfRecorder recorder(directory.toStdString(),"test",48000,6100000,qw::IqRecordingFormat::Ci8);
+    qw::IqBlock block{};block.count=2;block.rtlTimestampWorkaround=true;
+    recorder.enqueue(block);
+    check(recorder.status().rtlTimestampWorkaround,"Timestamp warning must be visible during recording");
+    recorder.finish();recorder.join();
+    const auto status=recorder.status();
+    check(status.phase==qw::RecordingPhase::Completed && status.rtlTimestampWorkaround,"Timestamp warning must survive finalization");
+    QFile meta(QString::fromStdString(status.basePath)+".sigmf-meta");
+    check(meta.open(QIODevice::ReadOnly) && meta.readAll().contains("Possible SoapyRTLSDR timestamp bug"),"Metadata must preserve the warning");
+}
+void recordsLegacyTimestampStream(const QString& directory) {
+    constexpr double rate=1536000;
+    qw::RtlTimestampCompat compat;compat.reset(rate,true);
+    qw::SigmfRecorder recorder(directory.toStdString(),"test",rate,6100000,qw::IqRecordingFormat::Ci8);
+    qw::IqBlock block{};block.count=8192;
+    for(int i=0;i<20;++i) {
+        // Each nine-fragment driver's buffer advances its clock by twice its IQ size.
+        const long long ticks=static_cast<long long>(i)*8192+(i/9)*73728;
+        const auto raw=std::llround(static_cast<long double>(ticks)*1e9L/rate);
+        block.hardwareTimeNs=compat.process(raw,block.count,(i%9)!=8);
+        block.rtlTimestampWorkaround=compat.active();
+        recorder.enqueue(block);
+    }
+    recorder.finish();recorder.join();
+    const auto status=recorder.status();
+    check(status.phase==qw::RecordingPhase::Completed && status.samples==20*8192 && status.rtlTimestampWorkaround,
+          "Legacy timestamp stream must record with a warning");
+}
 void recordingFailures(const QString& directory) {
     // Historical tests covered an unavailable directory and stopping before
     // the first sample; neither should leave completed SigMF files.
@@ -110,6 +140,8 @@ int main(int argc,char** argv) {
     nonFiniteInteger(dir.path());
     shortBlockBurst(dir.path());
     discontinuityFlushesPending(dir.path());
+    recordsTimestampWarning(dir.path());
+    recordsLegacyTimestampStream(dir.path());
     recordingFailures(dir.path());
     rejectsInvalidLength(dir.filePath("invalid_ci8"),"ci8",1);
     rejectsInvalidLength(dir.filePath("invalid_ci16"),"ci16_le",2);
