@@ -21,8 +21,6 @@
 #include <QContextMenuEvent>
 #include <QFormLayout>
 #include <QFileDialog>
-#include <QFileInfo>
-#include <QDir>
 #include <QDoubleValidator>
 #include <QDockWidget>
 #include <QDialog>
@@ -75,6 +73,15 @@
 
 namespace qw {
 namespace {
+constexpr int afSliderSteps=1000;
+int afSliderPosition(int hz,int minimum,int maximum) {
+    const double fraction=std::log(static_cast<double>(std::clamp(hz,minimum,maximum))/minimum)/std::log(static_cast<double>(maximum)/minimum);
+    return std::clamp(static_cast<int>(std::lround(fraction*afSliderSteps)),0,afSliderSteps);
+}
+int afSliderFrequency(int position,int minimum,int maximum) {
+    const double fraction=static_cast<double>(std::clamp(position,0,afSliderSteps))/afSliderSteps;
+    return std::clamp(static_cast<int>(std::lround(minimum*std::exp(fraction*std::log(static_cast<double>(maximum)/minimum)))),minimum,maximum);
+}
 void centerRowContents(QHBoxLayout* row) {
     for(int i=0;i<row->count();++i) {
         auto* item=row->itemAt(i);
@@ -96,38 +103,6 @@ void centerFormFields(QFormLayout* form) {
     }
     form->invalidate();
 }
-// Recording paths may contain very long, unbroken names. Wrap them without
-// inserting characters into the selectable text or expanding the side pane.
-class WrappingDisplay final : public QTextEdit {
-public:
-    explicit WrappingDisplay(const QString& text,QWidget* parent):QTextEdit(parent) {
-        setReadOnly(true);setFrameShape(QFrame::NoFrame);
-        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-        document()->setDocumentMargin(0);
-        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
-        setStyleSheet(QStringLiteral("QTextEdit { background: transparent; }"));
-        setTextInteractionFlags(Qt::TextSelectableByMouse|Qt::TextSelectableByKeyboard);
-        connect(document(),&QTextDocument::contentsChanged,this,[this]{adjustHeight();});
-        setPlainText(text);adjustHeight();
-    }
-protected:
-    void resizeEvent(QResizeEvent* event) override {QTextEdit::resizeEvent(event);adjustHeight();}
-    void changeEvent(QEvent* event) override {
-        QTextEdit::changeEvent(event);
-        if(event->type()==QEvent::FontChange || event->type()==QEvent::StyleChange)adjustHeight();
-    }
-private:
-    void adjustHeight() {
-        if(viewport()->width()<=0)return;
-        document()->setTextWidth(viewport()->width());
-        const int height=std::max(fontMetrics().height(),static_cast<int>(std::ceil(document()->size().height())))+2*frameWidth();
-        if(height!=minimumHeight() || height!=maximumHeight())setFixedHeight(height);
-    }
-};
-void setDisplayText(QTextEdit* display,const QString& text) {
-    if(display->toPlainText()!=text)display->setPlainText(text);
-}
 // Compact real-signal spectrum. Bin levels are relative to a signal amplitude
 // of one; they are not calibrated RF or audio dBFS.
 class DemodSpectrumView final : public QWidget {
@@ -146,6 +121,13 @@ public:
     }
     void setFrame(std::shared_ptr<const SpectrumFrame> frame,double requestedMax) {
         frame_=std::move(frame);maxHz_=requestedMax;setProperty("spectrumReady",static_cast<bool>(frame_));update();
+    }
+    void setAfFilter(AfFilterConfig config,bool allowed) {
+        const bool visible=config.enabled && allowed;
+        setProperty("afFilterOverlayVisible",visible);
+        setProperty("afFilterOverlayLow",config.lowHz);setProperty("afFilterOverlayHigh",config.highHz);
+        if(filter_==config && overlayVisible_==visible)return;
+        filter_=config;overlayVisible_=visible;update();
     }
 protected:
     void contextMenuEvent(QContextMenuEvent* event) override {
@@ -167,15 +149,16 @@ protected:
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);painter.fillRect(rect(),QColor(20,24,26));
         painter.setRenderHint(QPainter::Antialiasing);
-        const QRectF plot(42,8,std::max(1,width()-50),std::max(1,height()-30));
+        const QRectF plot(42,8,std::max(1,width()-(overlayVisible_?86:50)),std::max(1,height()-30));
         painter.setPen(QColor(80,90,90));painter.drawRect(plot);
         painter.setPen(QColor(190,200,195));
-        if(!frame_ || frame_->dbfs.empty() || frame_->sampleRateHz<=0) {
+        const bool haveFrame=frame_ && !frame_->dbfs.empty() && frame_->sampleRateHz>0;
+        if(!haveFrame && !overlayVisible_) {
             painter.drawText(plot,Qt::AlignCenter,QCoreApplication::translate("DemodSpectrum","No demodulated signal"));return;
         }
-        const auto n=frame_->dbfs.size();const double nyquist=frame_->sampleRateHz/2;
-        const double upper=std::max(1.,std::min(maxHz_,nyquist));
-        const auto binCount=std::min(n/2,static_cast<std::size_t>(std::floor(upper*static_cast<double>(n)/frame_->sampleRateHz)));
+        const auto n=haveFrame?frame_->dbfs.size():0;
+        const double upper=std::max(1.,haveFrame?std::min(maxHz_,frame_->sampleRateHz/2):maxHz_);
+        const auto binCount=haveFrame?std::min(n/2,static_cast<std::size_t>(std::floor(upper*static_cast<double>(n)/frame_->sampleRateHz))):0;
         const double top=levelHigh_, bottom=levelLow_;
         const auto metrics=painter.fontMetrics();
         const int yIntervals=std::max(1,std::min({4,static_cast<int>(plot.height()/(metrics.height()+5)),levelHigh_-levelLow_}));
@@ -202,19 +185,46 @@ protected:
         painter.setPen(QColor(170,182,176));
         painter.drawText(QRectF(plot.left()+2,plot.top()+1,60,metrics.height()),Qt::AlignLeft|Qt::AlignVCenter,QCoreApplication::translate("DemodSpectrum","dB rel."));
         QPainterPath path;const int pixels=std::max(1,static_cast<int>(plot.width()));
-        for(int x=0;x<pixels;++x) {
-            const auto first=static_cast<std::size_t>(x)*binCount/static_cast<std::size_t>(pixels);
-            const auto last=std::max(first,std::min(binCount,(static_cast<std::size_t>(x+1)*binCount)/static_cast<std::size_t>(pixels)));
-            float value=-150.f;for(auto k=first;k<=last;++k)value=std::max(value,frame_->dbfs[(n/2+k)%n]);
-            const double y=plot.bottom()-std::clamp((static_cast<double>(value)-bottom)/(top-bottom),0.,1.)*plot.height();
-            if(x==0)path.moveTo(plot.left(),y);else path.lineTo(plot.left()+x,y);
+        if(haveFrame) {
+            for(int x=0;x<pixels;++x) {
+                const auto first=static_cast<std::size_t>(x)*binCount/static_cast<std::size_t>(pixels);
+                const auto last=std::max(first,std::min(binCount,(static_cast<std::size_t>(x+1)*binCount)/static_cast<std::size_t>(pixels)));
+                float value=-150.f;for(auto k=first;k<=last;++k)value=std::max(value,frame_->dbfs[(n/2+k)%n]);
+                const double y=plot.bottom()-std::clamp((static_cast<double>(value)-bottom)/(top-bottom),0.,1.)*plot.height();
+                if(x==0)path.moveTo(plot.left(),y);else path.lineTo(plot.left()+x,y);
+            }
+            painter.setClipRect(plot.adjusted(-1,-1,1,1));painter.setPen(QPen(QColor(112,212,167),1.2));painter.drawPath(path);painter.setClipping(false);
+        } else {
+            painter.setPen(QColor(190,200,195));painter.drawText(plot,Qt::AlignCenter,QCoreApplication::translate("DemodSpectrum","No demodulated signal"));
         }
-        painter.setClipRect(plot.adjusted(-1,-1,1,1));painter.setPen(QPen(QColor(112,212,167),1.2));painter.drawPath(path);
+        if(overlayVisible_) {
+            const QColor color(242,185,91);
+            painter.setPen(color);
+            for(int i=0;i<=2;++i) {
+                const double y=plot.top()+plot.height()*i/2;
+                painter.drawText(QRectF(plot.right()+3,y-metrics.height()/2.,32,metrics.height()),Qt::AlignLeft|Qt::AlignVCenter,QString::number(-30*i));
+            }
+            const auto caption=QCoreApplication::translate("DemodSpectrum","AF filter (dB)");
+            const double captionWidth=std::min(plot.width(),static_cast<double>(metrics.horizontalAdvance(caption)+5));
+            painter.drawText(QRectF(plot.right()-captionWidth-2,plot.top()+1,captionWidth,metrics.height()),Qt::AlignRight|Qt::AlignVCenter,caption);
+            const auto hp=afFilterCoefficients(filter_.lowHz,true),lp=afFilterCoefficients(filter_.highHz,false);
+            QPainterPath response;
+            for(int x=0;x<pixels;++x) {
+                const double hz=upper*x/std::max(1,pixels-1);
+                if(hz>=afRate/2.0)break;
+                const double gain=std::clamp(afFilterGainDb(hp,lp,hz),-60.,0.);
+                const double y=plot.bottom()-(gain+60.)/60.*plot.height();
+                if(x==0)response.moveTo(plot.left(),y);else response.lineTo(plot.left()+x,y);
+            }
+            painter.setClipRect(plot.adjusted(-1,-1,1,1));painter.setPen(QPen(color,1.4));painter.drawPath(response);painter.setClipping(false);
+        }
     }
 private:
     std::shared_ptr<const SpectrumFrame> frame_;
     double maxHz_=16000;
     int levelLow_=-120,levelHigh_=0;
+    AfFilterConfig filter_;
+    bool overlayVisible_=false;
 };
 // Mirrors layout sizing without hiding or reparenting the live controls.
 class FormSizeProxy final : public QWidget {
@@ -498,6 +508,9 @@ MainWindow::MainWindow() {
     restartSigmf_=file->addAction(tr("Restart SigMF playback"));
     restartSigmf_->setObjectName(QStringLiteral("restartSigmfAction"));
     connect(restartSigmf_,&QAction::triggered,this,[this] { send({Operation::RestartPlayback,0,{},{}}); });
+    resumeReceiver_=file->addAction(tr("Resume receiver"));
+    resumeReceiver_->setObjectName(QStringLiteral("resumeReceiverAction"));
+    connect(resumeReceiver_,&QAction::triggered,this,[this] { send({Operation::ResumeReceiver,0,{},{}}); });
     closeSigmf_=file->addAction(tr("Detach SigMF recording"));
     connect(closeSigmf_,&QAction::triggered,this,[this] { send({Operation::Close,0,{},{}}); });
     file->addSeparator();
@@ -978,13 +991,29 @@ MainWindow::MainWindow() {
     audioLayout->addRow(scanAudio_);
     refreshAudioSinks();
     auto* afFilterDialog=new QDialog(this);afFilterDialog->setObjectName(QStringLiteral("afFilterDialog"));
-    afFilterDialog->setWindowTitle(tr("AF filter settings"));afFilterDialog->resize(400,180);
+    afFilterDialog->setWindowTitle(tr("AF filter settings"));afFilterDialog->resize(500,200);
     auto* afFilterLayout=new QFormLayout(afFilterDialog);
     afFilterMode_=new QLabel(afFilterDialog);afFilterMode_->setObjectName(QStringLiteral("afFilterMode"));afFilterLayout->addRow(afFilterMode_);
     afFilterEnabled_=new QCheckBox(tr("Enable AF filter"),afFilterDialog);afFilterEnabled_->setObjectName(QStringLiteral("afFilterEnabled"));
     afFilterLow_=new QSpinBox(afFilterDialog);afFilterLow_->setObjectName(QStringLiteral("afFilterLow"));afFilterLow_->setRange(20,19000);afFilterLow_->setSuffix(tr(" Hz"));
     afFilterHigh_=new QSpinBox(afFilterDialog);afFilterHigh_->setObjectName(QStringLiteral("afFilterHigh"));afFilterHigh_->setRange(21,20000);afFilterHigh_->setSuffix(tr(" Hz"));
-    afFilterLayout->addRow(afFilterEnabled_);afFilterLayout->addRow(tr("Low cut frequency"),afFilterLow_);afFilterLayout->addRow(tr("High cut frequency"),afFilterHigh_);
+    const auto addAfSlider=[this,afFilterDialog,afFilterLayout](const QString& label,const char* name,QSpinBox* value,int minimum,int maximum) {
+        auto* row=new QWidget(afFilterDialog);auto* layout=new QHBoxLayout(row);layout->setContentsMargins(0,0,0,0);
+        auto* slider=new QSlider(Qt::Horizontal,row);slider->setObjectName(QString::fromLatin1(name));slider->setAccessibleName(label);
+        slider->setRange(0,afSliderSteps);slider->setSingleStep(1);slider->setPageStep(50);
+        layout->addWidget(slider,1);layout->addWidget(value);afFilterLayout->addRow(label,row);
+        connect(slider,&QSlider::valueChanged,this,[slider,value,minimum,maximum](int position) {
+            value->setValue(afSliderFrequency(position,minimum,maximum));
+            const QSignalBlocker block(slider);slider->setValue(afSliderPosition(value->value(),minimum,maximum));
+        });
+        connect(value,qOverload<int>(&QSpinBox::valueChanged),this,[slider,minimum,maximum](int hz) {
+            const QSignalBlocker block(slider);slider->setValue(afSliderPosition(hz,minimum,maximum));
+        });
+        return slider;
+    };
+    afFilterLayout->addRow(afFilterEnabled_);
+    afFilterLowSlider_=addAfSlider(tr("Low cut frequency"),"afFilterLowSlider",afFilterLow_,20,19000);
+    afFilterHighSlider_=addAfSlider(tr("High cut frequency"),"afFilterHighSlider",afFilterHigh_,21,20000);
     auto* afFilterAction=new QAction(tr("AF filter settings…"),this);afFilterAction->setObjectName(QStringLiteral("afFilterAction"));
     file->insertAction(openSigmf_,afFilterAction);
     connect(afFilterAction,&QAction::triggered,this,[afFilterDialog]{afFilterDialog->show();afFilterDialog->raise();afFilterDialog->activateWindow();});
@@ -1209,93 +1238,8 @@ MainWindow::MainWindow() {
         volumeValue->setText(afVolumeText(value));
         if(worker_) worker_->setVolume(afGain(value));
     });
-    // Recording controls stay below the display; configuration and status are modeless.
-    auto* recordingControls=new QWidget(spectrumPanel);
-    recordingControls->setObjectName(QStringLiteral("recordingControls"));
-    auto* recordingControlsLayout=new QHBoxLayout(recordingControls);
-    recordingControlsLayout->setContentsMargins(0,0,0,0);
-    auto makeRecordingUi=[&](bool audio) {
-        auto* group=new QGroupBox(audio?tr("Audio recording"):tr("SigMF (IQ) recording"),recordingControls);
-        auto* row=new QHBoxLayout(group);
-        auto* start=new QPushButton(tr("Start recording"),group);
-        auto* stop=new QPushButton(tr("Stop recording"),group);
-        auto* detailsButton=new QPushButton(tr("Recording details…"),group);
-        auto* indicator=new QLabel(tr("Recording"),group);
-        indicator->setObjectName(audio?QStringLiteral("audioRecordingIndicator"):QStringLiteral("iqRecordingIndicator"));
-        indicator->setStyleSheet(QStringLiteral("color: #d02020; font-weight: bold;"));
-        indicator->hide();
-        row->addWidget(start);row->addWidget(stop);row->addWidget(detailsButton);row->addWidget(indicator);row->addStretch();
-        recordingControlsLayout->addWidget(group,1);
-        auto* dialog=new QDialog(this);
-        dialog->setObjectName(audio?QStringLiteral("audioRecordingDetails"):QStringLiteral("iqRecordingDetails"));
-        dialog->setWindowTitle(audio?tr("Audio recording details"):tr("IQ recording details"));
-        dialog->resize(560,360);
-        auto* layout=new QVBoxLayout(dialog);
-        auto* choose=new QPushButton(tr("Choose directory…"),dialog);
-        auto* dir=new WrappingDisplay(audioRecordingDirectory_,dialog);
-        auto* format=new QComboBox(dialog);
-        auto* formatRow=new QHBoxLayout;
-        formatRow->setObjectName(audio?QStringLiteral("audioFormatRow"):QStringLiteral("iqFormatRow"));
-        formatRow->addWidget(new QLabel(tr("Format"),dialog));formatRow->addWidget(format,1);centerRowContents(formatRow);
-        auto* status=new WrappingDisplay(tr("Not recording"),dialog);
-        layout->addWidget(choose);layout->addWidget(dir);layout->addLayout(formatRow);layout->addWidget(status);layout->addStretch();
-        connect(detailsButton,&QPushButton::clicked,this,[dialog]{dialog->show();dialog->raise();dialog->activateWindow();});
-        if(audio) {
-            startAudioRecording_=start;stopAudioRecording_=stop;audioRecordingIndicator_=indicator;
-            chooseAudioRecordingDir_=choose;audioRecordingDirLabel_=dir;audioRecordingFormat_=format;audioRecordingStatusLabel_=status;
-            start->setObjectName(QStringLiteral("startAudioRecordingButton"));stop->setObjectName(QStringLiteral("stopAudioRecordingButton"));
-            detailsButton->setObjectName(QStringLiteral("audioRecordingDetailsButton"));
-            choose->setObjectName(QStringLiteral("chooseAudioRecordingDirectory"));dir->setObjectName(QStringLiteral("audioRecordingDirectory"));
-            format->setObjectName(QStringLiteral("audioRecordingFormat"));status->setObjectName(QStringLiteral("audioRecordingStatus"));
-        } else {
-            startRecording_=start;stopRecording_=stop;iqRecordingIndicator_=indicator;
-            chooseRecordingDir_=choose;recordingDirLabel_=dir;recordingFormat_=format;recordingStatusLabel_=status;
-            start->setObjectName(QStringLiteral("startRecordingButton"));stop->setObjectName(QStringLiteral("stopRecordingButton"));
-            detailsButton->setObjectName(QStringLiteral("iqRecordingDetailsButton"));
-            choose->setObjectName(QStringLiteral("chooseRecordingDirectory"));dir->setObjectName(QStringLiteral("iqRecordingDirectory"));
-            format->setObjectName(QStringLiteral("iqRecordingFormat"));status->setObjectName(QStringLiteral("recordingStatus"));
-        }
-    };
-    audioRecordingDirectory_=QSettings().value(QStringLiteral("audioRecording/directory")).toString();
-    recordingDirectory_=QSettings().value(QStringLiteral("sigmf/directory")).toString();
-    makeRecordingUi(true);makeRecordingUi(false);
-    spectrumLayout->addWidget(recordingControls);
-    setDisplayText(audioRecordingDirLabel_,audioRecordingDirectory_.isEmpty()?tr("No recording directory selected"):QDir::toNativeSeparators(audioRecordingDirectory_));
-    setDisplayText(recordingDirLabel_,recordingDirectory_.isEmpty()?tr("No recording directory selected"):QDir::toNativeSeparators(recordingDirectory_));
-    audioRecordingFormat_->addItem(tr("WAV (up to 4 GiB)"),static_cast<int>(AudioFileFormat::Wav));
-    audioRecordingFormat_->addItem(tr("RF64 (over 4 GiB)"),static_cast<int>(AudioFileFormat::Rf64));
-    const int savedAudioFormat=audioRecordingFormat_->findData(QSettings().value(QStringLiteral("audioRecording/format"),static_cast<int>(AudioFileFormat::Wav)).toInt());
-    audioRecordingFormat_->setCurrentIndex(savedAudioFormat>=0?savedAudioFormat:0);
-    recordingFormat_->addItem(QStringLiteral("CF32"),static_cast<int>(IqRecordingFormat::Cf32));
-    recordingFormat_->addItem(QStringLiteral("CI16"),static_cast<int>(IqRecordingFormat::Ci16));
-    recordingFormat_->addItem(QStringLiteral("CI8"),static_cast<int>(IqRecordingFormat::Ci8));
-    const int savedIqFormat=recordingFormat_->findData(QSettings().value(QStringLiteral("sigmf/format"),static_cast<int>(IqRecordingFormat::Cf32)).toInt());
-    recordingFormat_->setCurrentIndex(savedIqFormat>=0?savedIqFormat:0);
-    connect(chooseAudioRecordingDir_,&QPushButton::clicked,this,[this]{const auto dir=QFileDialog::getExistingDirectory(this,tr("Select audio recording directory"),audioRecordingDirectory_);if(dir.isEmpty())return;audioRecordingDirectory_=dir;QSettings().setValue(QStringLiteral("audioRecording/directory"),dir);setDisplayText(audioRecordingDirLabel_,QDir::toNativeSeparators(dir));refreshControls();});
-    connect(chooseRecordingDir_,&QPushButton::clicked,this,[this]{const auto dir=QFileDialog::getExistingDirectory(this,tr("Select SigMF recording directory"),recordingDirectory_);if(dir.isEmpty())return;recordingDirectory_=dir;QSettings().setValue(QStringLiteral("sigmf/directory"),dir);setDisplayText(recordingDirLabel_,QDir::toNativeSeparators(dir));refreshControls();});
-    connect(audioRecordingFormat_,&QComboBox::currentIndexChanged,this,[this]{QSettings().setValue(QStringLiteral("audioRecording/format"),audioRecordingFormat_->currentData());});
-    connect(recordingFormat_,&QComboBox::currentIndexChanged,this,[this]{QSettings().setValue(QStringLiteral("sigmf/format"),recordingFormat_->currentData());});
-    connect(startAudioRecording_,&QPushButton::clicked,this,[this]{Command command{Operation::StartAudioRecording,0,{},audioRecordingDirectory_.toStdString()};command.audioFormat=static_cast<AudioFileFormat>(audioRecordingFormat_->currentData().toInt());send(std::move(command));});
-    connect(startAudioRecording_,&QPushButton::clicked,this,[this]{auto* dialog=findChild<QDialog*>(QStringLiteral("audioRecordingDetails"));dialog->show();dialog->raise();});
-    connect(stopAudioRecording_,&QPushButton::clicked,this,[this]{send({Operation::StopAudioRecording,0,{},{}});});
-    connect(startRecording_,&QPushButton::clicked,this,[this]{Command command{Operation::StartRecording,0,{},recordingDirectory_.toStdString()};command.iqFormat=static_cast<IqRecordingFormat>(recordingFormat_->currentData().toInt());send(std::move(command));});
-    connect(startRecording_,&QPushButton::clicked,this,[this]{auto* dialog=findChild<QDialog*>(QStringLiteral("iqRecordingDetails"));dialog->show();dialog->raise();});
-    connect(stopRecording_,&QPushButton::clicked,this,[this]{send({Operation::StopRecording,0,{},{}});});
+    setupRecordingControls(spectrumPanel,spectrumLayout);
     controlLayout->addStretch(0);
-    connect(chooseRecordingDir_, &QPushButton::clicked, this, [this] {
-        const auto selected = QFileDialog::getExistingDirectory(this, tr("Select SigMF recording directory"), recordingDirectory_);
-        if (selected.isEmpty()) return;
-        recordingDirectory_ = selected;
-        QSettings settings;
-        settings.setValue(QStringLiteral("sigmf/directory"), selected);
-        setDisplayText(recordingDirLabel_,QDir::toNativeSeparators(selected));
-        refreshControls();
-    });
-    connect(startRecording_, &QPushButton::clicked, this, [this] {
-        Command command{Operation::StartRecording,0,{},recordingDirectory_.toStdString()};
-        command.iqFormat=static_cast<IqRecordingFormat>(recordingFormat_->currentData().toInt());send(std::move(command));
-    });
-    connect(stopRecording_, &QPushButton::clicked, this, [this] { send({Operation::StopRecording, 0, {}, {}}); });
     // Device settings are an independent, non-modal dock (not a second receiver).
     mainError_ = new QLabel(central);
     mainError_->setObjectName(QStringLiteral("mainDeviceError"));
@@ -1304,45 +1248,7 @@ MainWindow::MainWindow() {
     outer->addWidget(mainError_);
     setCentralWidget(central);
 
-    deviceDock_ = new QDockWidget(tr("Device settings"), this);
-    deviceDock_->setObjectName(QStringLiteral("deviceSettingsDock"));
-    deviceDock_->setAllowedAreas(Qt::NoDockWidgetArea);
-    deviceDock_->setFeatures(QDockWidget::DockWidgetClosable);
-    auto* devicePanel = new QWidget(deviceDock_);
-    auto* deviceLayout = new QVBoxLayout(devicePanel);
-    devices_ = new QComboBox(devicePanel);
-    devices_->setObjectName(QStringLiteral("deviceList"));
-    devices_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    devices_->setMinimumContentsLength(16);
-    deviceLayout->addWidget(devices_);
-    auto* row = new QHBoxLayout;
-    scan_ = new QPushButton(tr("Scan"), devicePanel); scan_->setObjectName(QStringLiteral("scanButton"));
-    open_ = new QPushButton(tr("Attach"), devicePanel); open_->setObjectName(QStringLiteral("openButton"));
-    close_ = new QPushButton(tr("Detach"), devicePanel); close_->setObjectName(QStringLiteral("closeButton"));
-    row->addWidget(scan_); row->addWidget(open_); row->addWidget(close_);
-    deviceLayout->addLayout(row);
-    notice_ = new QLabel(devicePanel); notice_->setWordWrap(true); notice_->setTextFormat(Qt::PlainText); notice_->setTextInteractionFlags(Qt::TextSelectableByMouse); deviceLayout->addWidget(notice_);
-    scroll_ = new QScrollArea(devicePanel); scroll_->setWidgetResizable(true); deviceLayout->addWidget(scroll_, 1);
-    deviceDock_->setWidget(devicePanel);
-    deviceDock_->setFloating(true);
-    deviceDock_->resize(440,650);
-    deviceDock_->hide(); // Hiding or closing the dock NEVER closes the receiver.
-    auto* settingsAction = new QAction(tr("Device settings…"),this);
-    settingsAction->setObjectName(QStringLiteral("deviceSettingsAction"));
-    settingsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+D")));
-    connect(settingsAction,&QAction::triggered,this,[this] {
-        if(deviceDock_->isMinimized()) deviceDock_->showNormal();
-        else deviceDock_->show();
-        deviceDock_->raise();deviceDock_->activateWindow();
-    });
-    file->insertAction(file->actions().first(),settingsAction);
-    autoStartDemod_=new QAction(tr("Automatically start demodulation when receiver is attached"),this);
-    autoStartDemod_->setObjectName(QStringLiteral("autoStartDemodAction"));
-    autoStartDemod_->setCheckable(true);
-    autoStartDemod_->setChecked(QSettings().value(QStringLiteral("demod/autoStartOnAttach"),false).toBool());
-    autoStartDemod_->setToolTip(tr("Start demodulation with the saved settings after a receiver is attached. Audio may begin immediately."));
-    file->insertAction(openSigmf_,autoStartDemod_);
-    connect(autoStartDemod_,&QAction::toggled,this,[](bool enabled){QSettings().setValue(QStringLiteral("demod/autoStartOnAttach"),enabled);});
+    setupDeviceSettings(file);
     rigControl_=new RigControl([this](const RigRequest& request){ return rigRequest(request); },this);
     auto* rigMenu=menuBar()->addMenu(tr("&Remote control"));
     auto* rigAction=rigMenu->addAction(tr("Enable Hamlib control (localhost)"));
@@ -1412,10 +1318,6 @@ MainWindow::MainWindow() {
     streamSummary_=new QLabel(this);
     streamSummary_->setTextFormat(Qt::PlainText);
     statusBar()->addPermanentWidget(streamSummary_);
-    connect(scan_, &QPushButton::clicked, this, [this] { send({Operation::Scan, 0, {}, {}}); });
-    connect(open_, &QPushButton::clicked, this, [this] { if (devices_->currentIndex() >= 0) send({Operation::Open, static_cast<std::size_t>(devices_->currentIndex()), {}, {}}); });
-    connect(close_, &QPushButton::clicked, this, [this] { send({Operation::Close, 0, {}, {}}); });
-    connect(devices_, &QComboBox::currentIndexChanged, this, [this] { refreshControls(); });
     worker_ = std::make_unique<DeviceWorker>([this](Reply reply) {
         // Queue a copyable value to the GUI event loop; never access widgets here.
         QMetaObject::invokeMethod(this, [this, reply = std::move(reply)]() mutable { receive(std::move(reply)); }, Qt::QueuedConnection);
@@ -1426,6 +1328,7 @@ MainWindow::MainWindow() {
     auto* demodFftTimer=new QTimer(this);
     connect(demodFftTimer,&QTimer::timeout,this,[this,demodFft,demodFftToggle,demodFftLimit] {
         if(!demodFftToggle->isChecked())return;
+        demodFft->setAfFilter({afFilterEnabled_->isChecked(),afFilterLow_->value(),afFilterHigh_->value()},!isFm(configuredMode_));
         demodFftLimit->setVisible(isFm(configuredMode_));
         double upper=4000;
         if(configuredMode_==DemodMode::AM || configuredMode_==DemodMode::ECSS)upper=amBandwidth_->currentData().toDouble()/2;
@@ -1525,6 +1428,8 @@ void MainWindow::loadAfFilterSettings() {
     const int low=std::clamp(settings.value(key+QStringLiteral("low"),defaultLow).toInt(),20,19000);
     const int high=std::clamp(settings.value(key+QStringLiteral("high"),defaultHigh).toInt(),low+1,20000);
     afFilterLow_->setValue(low);afFilterHigh_->setMinimum(low+1);afFilterHigh_->setValue(high);
+    {const QSignalBlocker lowBlock(afFilterLowSlider_),highBlock(afFilterHighSlider_);
+     afFilterLowSlider_->setValue(afSliderPosition(low,20,19000));afFilterHighSlider_->setValue(afSliderPosition(high,21,20000));}
     afFilterEnabled_->setChecked(settings.value(key+QStringLiteral("enabled"),false).toBool());
     if(worker_)worker_->setAfFilter({afFilterEnabled_->isChecked(),low,high});
 }
@@ -1643,7 +1548,11 @@ void MainWindow::saveCurrentSettings() {
 }
 void MainWindow::send(Command command) {
     if (busy_) return;
-    if(command.operation==Operation::Tune || command.operation==Operation::CenterOnReceive || command.operation==Operation::Open ||
+    if(command.operation==Operation::OpenSigmf && deviceSnapshot_ && !deviceSnapshot_->playback &&
+       !saveDeviceProfile(*deviceSnapshot_,attachedProfileId_.toStdString(),tuningState_?tuningState_->receiveHz:std::nullopt)) {
+        mainError_->setText(tr("Could not save the receiver settings profile."));mainError_->show();return;
+    }
+    if(command.operation==Operation::Tune || command.operation==Operation::CenterOnReceive || command.operation==Operation::Open || command.operation==Operation::ResumeReceiver ||
        command.operation==Operation::StartDemod || command.operation==Operation::SetDemodBandwidth || command.operation==Operation::SetEcssSideband) {
         command.offsetMode=static_cast<OffsetMode>(iqOffsetMode_->currentData().toInt());command.fixedOffsetHz=iqOffsetFixed_->value();
         if(command.operation==Operation::Tune && pendingBookmarkTune_) {
@@ -1657,7 +1566,7 @@ void MainWindow::send(Command command) {
         if(command.operation==Operation::SetDemodBandwidth) {command.mode=configuredMode_;command.ecssSideband=static_cast<EcssSideband>(ecssSideband_->currentData().toInt());command.ssbLowCut=ssbLowCut_->value();}
     }
     // ADC-relative reference is not valid after hardware settings change.
-    if(command.operation==Operation::Open || command.operation==Operation::OpenSigmf ||
+    if(command.operation==Operation::Open ||
        command.operation==Operation::Close || command.operation==Operation::SelectChannel ||
        command.operation==Operation::Write) { sMeter_->setReference({}); ++meterReferenceRevision_; }
     sMeter_->setReading({});
@@ -1677,20 +1586,21 @@ void MainWindow::refreshControls() {
     setS9_->setEnabled(!busy_ && sMeter_->reading().has_value());
     clearS9_->setEnabled(sMeter_->reference().has_value());
     const bool playback=deviceSnapshot_ && deviceSnapshot_->playback;
-    openSigmf_->setEnabled(!busy_ && !opened_);
+    const bool recordingBusy = recordingPhase_ == RecordingPhase::Recording || recordingPhase_ == RecordingPhase::Finalizing;
+    const bool audioRecordingBusy=audioRecordingPhase_==RecordingPhase::Recording || audioRecordingPhase_==RecordingPhase::Finalizing;
+    openSigmf_->setEnabled(!busy_ && !playback && !recordingBusy && !audioRecordingBusy);
     restartSigmf_->setEnabled(!busy_ && playback);
+    resumeReceiver_->setEnabled(!busy_ && (playback || !opened_) && canResumeReceiver_ && !audioRecordingBusy);
     closeSigmf_->setEnabled(!busy_ && playback);
     scan_->setEnabled(!busy_ && !opened_);
     devices_->setEnabled(!busy_ && !opened_);
     open_->setEnabled(!busy_ && !opened_ && devices_->currentIndex() >= 0);
     close_->setEnabled(!busy_ && opened_);
-    const bool recordingBusy = recordingPhase_ == RecordingPhase::Recording || recordingPhase_ == RecordingPhase::Finalizing;
     if (scroll_->widget()) scroll_->widget()->setEnabled(!busy_);
     chooseRecordingDir_->setEnabled(!busy_ && !recordingBusy);
     recordingFormat_->setEnabled(!busy_ && !recordingBusy);
     startRecording_->setEnabled(!busy_ && streaming_ && !playback && !recordingBusy && !recordingDirectory_.isEmpty());
     stopRecording_->setEnabled(!busy_ && recordingPhase_ == RecordingPhase::Recording);
-    const bool audioRecordingBusy=audioRecordingPhase_==RecordingPhase::Recording || audioRecordingPhase_==RecordingPhase::Finalizing;
     chooseAudioRecordingDir_->setEnabled(!busy_ && !audioRecordingBusy);
     audioRecordingFormat_->setEnabled(!busy_ && !audioRecordingBusy);
     startAudioRecording_->setEnabled(!busy_ && !audioRecordingBusy && !audioRecordingDirectory_.isEmpty() && worker_ && worker_->streamStatus().demod.active);
@@ -2046,6 +1956,10 @@ void MainWindow::receive(Reply reply) {
     const auto operation=std::exchange(pendingOperation_,std::nullopt);
     const auto bandQsy=std::exchange(pendingBandQsy_,std::nullopt);
     const auto bookmarkTune=std::exchange(pendingBookmarkTune_,std::nullopt);
+    canResumeReceiver_=reply.canResumeReceiver;
+    if(operation && (*operation==Operation::OpenSigmf || *operation==Operation::ResumeReceiver) && reply.error.empty()) {
+        sMeter_->setReference({});++meterReferenceRevision_;
+    }
     if(bandQsy && reply.error.empty()) explicitBandId_=bandQsy->id;
     // Persist read-back values on the GUI side, not in the IQ driver loop.
     if (reply.device && reply.saveProfile) {
@@ -2124,7 +2038,7 @@ void MainWindow::receive(Reply reply) {
     }
     // Only a successful physical attach starts demodulation, never playback,
     // stream restarts, tuning, or a later change of this preference.
-    if(operation && *operation==Operation::Open && reply.error.empty() && opened_ &&
+    if(operation && (*operation==Operation::Open || *operation==Operation::ResumeReceiver) && reply.error.empty() && opened_ &&
        reply.device && !reply.device->playback && autoStartDemod_->isChecked()) {
         const bool restoreFailed=std::any_of(reply.device->warnings.begin(),reply.device->warnings.end(),[](const std::string& warning) {
             return warning.starts_with("Restore ") || warning.starts_with("Saved IQ center") || warning.starts_with("IQ offset not applied:");
@@ -2134,15 +2048,6 @@ void MainWindow::receive(Reply reply) {
             mainError_->show();
         } else if(streaming_ && !demodRunning_) submitDemod();
     }
-}
-void MainWindow::showRecordingError(bool audio,const QString& error) {
-    auto& details=audio?audioDetails_:iqDetails_;
-    details.error=error;
-    auto* popup=new QMessageBox(QMessageBox::Warning,audio?tr("Audio recording error"):tr("IQ recording error"),
-        tr("Recording failed. Open recording details for more information."),QMessageBox::Ok,this);
-    popup->setAttribute(Qt::WA_DeleteOnClose);
-    popup->setObjectName(audio?QStringLiteral("audioRecordingErrorPopup"):QStringLiteral("iqRecordingErrorPopup"));
-    popup->setModal(false);popup->show();
 }
 void MainWindow::renderStreamStatus() {
     if (!worker_) return;
@@ -2155,54 +2060,7 @@ void MainWindow::renderStreamStatus() {
         .arg(levelReady?dbfs(state.rms):QStringLiteral("—"),levelReady?dbfs(state.iqPeak):QStringLiteral("—")));
     streaming_ = state.active;
     playbackEnded_=state.playbackEnded;
-    const auto& rec = state.recording;
-    recordingPhase_ = rec.phase;
-    const auto& audioRec=state.audioRecording;audioRecordingPhase_=audioRec.phase;
-    const auto updateDetails=[this,&state](bool audio,const RecordingStatus& status,RecordingDetails& details,QLabel* indicator) {
-        const auto startOp=audio?Operation::StartAudioRecording:Operation::StartRecording;
-        if(busy_ && pendingOperation_ && *pendingOperation_==startOp) return;
-        if(details.startFailed) {
-            indicator->hide();
-            setDisplayText(audio?audioRecordingStatusLabel_:recordingStatusLabel_,tr("Recording stopped with error: %1").arg(details.error));
-            return;
-        }
-        const bool active=status.phase==RecordingPhase::Recording;
-        indicator->setVisible(active);
-        if(active) {details.running=true;details.elapsedMs=details.timer.isValid()?details.timer.elapsed():0;}
-        else if(details.running) {details.elapsedMs=details.timer.isValid()?details.timer.elapsed():details.elapsedMs;details.running=false;}
-        if(status.phase==RecordingPhase::Failed && !status.error.empty()) {
-            const auto error=translateBackendMessage(q(status.error));
-            if(details.error!=error) showRecordingError(audio,error);
-        }
-        QString text;
-        switch(status.phase) {
-        case RecordingPhase::Idle:text=tr("Not recording");break;
-        case RecordingPhase::Recording:text=audio?tr("Recording audio"):tr("Recording IQ");break;
-        case RecordingPhase::Finalizing:text=tr("Finalizing recording…");break;
-        case RecordingPhase::Completed:text=tr("Recording saved");break;
-        case RecordingPhase::Failed:text=tr("Recording stopped with error: %1").arg(translateBackendMessage(q(status.error)));break;
-        }
-        if(details.started.isValid() && !q(status.basePath).isEmpty()) {
-            const QString base=q(status.basePath);
-            QString path=audio?base:base+QStringLiteral(".sigmf-data.part");
-            if(!audio && !QFileInfo::exists(path)) path=base+QStringLiteral(".sigmf-data");
-            const QFileInfo file(path);
-            const auto seconds=details.elapsedMs/1000;
-            const auto elapsed=QStringLiteral("%1:%2:%3").arg(seconds/3600,2,10,QLatin1Char('0')).arg((seconds/60)%60,2,10,QLatin1Char('0')).arg(seconds%60,2,10,QLatin1Char('0'));
-            text+=QStringLiteral("\n")+tr("Started: %1").arg(QLocale().toString(details.started,QLocale::ShortFormat));
-            text+=QStringLiteral("\n")+tr("Directory: %1").arg(QDir::toNativeSeparators(file.absolutePath()));
-            text+=QStringLiteral("\n")+tr("File: %1").arg(file.fileName());
-            text+=QStringLiteral("\n")+tr("File size: %1 bytes").arg(QLocale().toString(file.exists()?file.size():0));
-            text+=QStringLiteral("\n")+tr("Elapsed: %1").arg(elapsed);
-            text+=QStringLiteral("\n")+tr("Format: %1").arg(details.format);
-        }
-        if(!details.error.isEmpty() && status.phase!=RecordingPhase::Failed) text+=QStringLiteral("\n")+tr("Error: %1").arg(details.error);
-        if(!audio && (status.rtlTimestampWorkaround || (state.active && state.rtlTimestampWorkaround)))
-            text+=QStringLiteral("\n")+tr("Possible SoapyRTLSDR timestamp bug: compatibility correction is active. Timestamp-only loss detection is not conclusive.");
-        setDisplayText(audio?audioRecordingStatusLabel_:recordingStatusLabel_,text);
-    };
-    updateDetails(true,audioRec,audioDetails_,audioRecordingIndicator_);
-    updateDetails(false,rec,iqDetails_,iqRecordingIndicator_);
+    renderRecordingStatus(state);
     demodRunning_=state.demodRequested && state.demod.error.empty();
     updateSpectrumPassband(demodRunning_ && state.demod.active?&state.demod:nullptr);
     if(!state.demod.error.empty()) demodStatus_->setText(tr("Demodulation error: %1").arg(translateBackendMessage(q(state.demod.error))));

@@ -1179,6 +1179,10 @@ When adding, identical bookmarks and band plans with an existing ID are skipped.
         <translation>SigMF記録 (*.sigmf-meta *.sigmf-data)</translation>
     </message>
     <message>
+        <source>Resume receiver</source>
+        <translation>デバイス受信を再開</translation>
+    </message>
+    <message>
         <location line="+3"/>
         <source>Restart SigMF playback</source>
         <translation>SigMFを先頭から再生</translation>
@@ -1718,6 +1722,10 @@ Step: %4 Hz · Origin: %5 Hz</source>
         <translation>SigMFを開く前に受信機を切断してください</translation>
     </message>
     <message>
+        <source>The previous receiver could not be uniquely identified</source>
+        <translation>以前の受信機を一意に識別できませんでした</translation>
+    </message>
+    <message>
         <source>No SigMF receiver attached</source>
         <translation>SigMF受信機が接続されていません</translation>
     </message>
@@ -2043,6 +2051,10 @@ Step: %4 Hz · Origin: %5 Hz</source>
     <message>
         <source>No demodulated signal</source>
         <translation>復調信号なし</translation>
+    </message>
+    <message>
+        <source>AF filter (dB)</source>
+        <translation>AFフィルタ (dB)</translation>
     </message>
     <message>
         <source>dB rel.</source>

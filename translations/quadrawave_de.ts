@@ -480,6 +480,10 @@ Rauschsperre: %7%</translation>
             <translation>SigMF-Aufzeichnungen (*.sigmf-meta *.sigmf-data)</translation>
         </message>
         <message>
+            <source>Resume receiver</source>
+            <translation>Geräteempfang fortsetzen</translation>
+        </message>
+        <message>
             <location line="+3"></location>
             <source>Restart SigMF playback</source>
             <translation>SigMF-Wiedergabe neu starten</translation>
@@ -2015,6 +2019,10 @@ Schrittweite: %4 Hz · Ursprung: %5 Hz</translation>
         <translation>Vor dem Öffnen von SigMF den Empfänger trennen</translation>
     </message>
     <message>
+        <source>The previous receiver could not be uniquely identified</source>
+        <translation>Der vorherige Empfänger konnte nicht eindeutig identifiziert werden</translation>
+    </message>
+    <message>
         <source>No SigMF receiver attached</source>
         <translation>Kein SigMF-Empfänger verbunden</translation>
     </message>
@@ -2340,6 +2348,10 @@ Schrittweite: %4 Hz · Ursprung: %5 Hz</translation>
     <message>
         <source>No demodulated signal</source>
         <translation>Kein demoduliertes Signal</translation>
+    </message>
+    <message>
+        <source>AF filter (dB)</source>
+        <translation>AF-Filter (dB)</translation>
     </message>
     <message>
         <source>dB rel.</source>

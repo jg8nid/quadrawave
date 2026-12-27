@@ -206,6 +206,8 @@ void DeviceWorker::run(std::stop_token stop) {
     std::shared_ptr<const DemodConfig> demodConfig;
     std::uint64_t demodGeneration=0;
     std::string profileId;
+    std::string resumeProfileId;
+    std::optional<double> resumeReceiveHz;
     std::optional<Snapshot> cachedSnapshot;
     TuningController tuning;
     std::unique_ptr<IqSession> session;
@@ -367,6 +369,7 @@ void DeviceWorker::run(std::stop_token stop) {
         std::optional<TuningPlan> pendingTune;
         std::optional<OffsetPolicy> pendingOffsetPolicy;
         std::shared_ptr<DemodConfig> pendingBookmarkConfig;
+        std::optional<double> restoredReceiveHz;
         try {
             if (!backend && command->operation!=Operation::OpenSigmf) backend = backendFactory_ ? backendFactory_() : makeBackend();
             if(opened && backend && tuning.state().receiveHz) backend->setReceiveFrequencyHint(*tuning.state().receiveHz);
@@ -384,12 +387,54 @@ void DeviceWorker::run(std::stop_token stop) {
             }
             switch (command->operation) {
             case Operation::OpenSigmf: {
-                if(opened) throw std::logic_error("Detach the receiver before opening SigMF");
+                if(replaying) throw std::logic_error("Detach the receiver before opening SigMF");
+                if(recordingBusy) throw std::logic_error("Recording is already active or finalizing");
+                if(audioRecorder && audioRecorder->status().busy())
+                    throw std::logic_error("Audio recording is already active or finalizing");
                 auto file=makeSigmfBackend(command->value);
                 file->open(0); // Validate before replacing the hardware backend.
+                (void)file->snapshot();
+                file->startStream(); // Verify that the recording can be rewound before stopping the receiver.
+                file->stopStream();
+                if(opened) {
+                    const auto previousProfileId=profileId;
+                    const auto previousReceiveHz=tuning.state().receiveHz;
+                    halt();
+                    backend->close();
+                    opened=false;
+                    resumeProfileId=previousProfileId;
+                    resumeReceiveHz=previousReceiveHz;
+                }
                 physicalBackend=std::move(backend); backend=std::move(file); replaying=true;
-                opened=true; profileId.clear(); recorder.reset(); demodConfig.reset(); status={};
+                opened=true; profileId.clear(); recorder.reset(); audioRecorder.reset(); demodConfig.reset(); status={};
                 resetTuning=true;
+                break;
+            }
+            case Operation::ResumeReceiver: {
+                if((opened && !replaying) || resumeProfileId.empty())
+                    throw std::logic_error("The previous receiver could not be uniquely identified");
+                if(audioRecorder && audioRecorder->status().busy())
+                    throw std::logic_error("Audio recording is already active or finalizing");
+                auto* receiver=replaying?physicalBackend.get():backend.get();
+                if(!receiver) throw std::logic_error("The previous receiver could not be uniquely identified");
+                const auto found=receiver->scan();
+                const auto match=[&](const DeviceInfo& device){return device.profileId==resumeProfileId;};
+                if(std::count_if(found.begin(),found.end(),match)!=1)
+                    throw std::logic_error("The previous receiver could not be uniquely identified");
+                const auto index=static_cast<std::size_t>(std::distance(found.begin(),std::find_if(found.begin(),found.end(),match)));
+                try { receiver->open(index); }
+                catch (...) { try {receiver->close();} catch (...) {} throw; }
+                if(replaying) {
+                    try { halt(); }
+                    catch (...) { try {receiver->close();} catch (...) {} throw; }
+                    backend->close();
+                    backend=std::move(physicalBackend);replaying=false;
+                }
+                devices=found;
+                profileId=std::exchange(resumeProfileId,{});
+                restoredReceiveHz=std::exchange(resumeReceiveHz,std::nullopt);
+                opened=true;recorder.reset();audioRecorder.reset();demodConfig.reset();status={};
+                restoreProfile=true;resetTuning=true;
                 break;
             }
             case Operation::RestartPlayback:
@@ -540,6 +585,7 @@ void DeviceWorker::run(std::stop_token stop) {
                 if (opened) throw std::logic_error("A device is already open");
                 backend->open(command->index);
                 opened = true;
+                resumeProfileId.clear();resumeReceiveHz.reset();
                 profileId = devices.at(command->index).profileId;
                 restoreProfile = true;
                 recorder.reset();
@@ -656,7 +702,7 @@ void DeviceWorker::run(std::stop_token stop) {
             try {
                 cachedSnapshot = backend->snapshot();
                 if (restoreProfile) {
-                    if (command->operation == Operation::Open) {
+                    if (command->operation == Operation::Open || command->operation == Operation::ResumeReceiver) {
                         const auto channel = savedChannel(profileId);
                         if (channel && *channel < cachedSnapshot->channelCount && *channel != cachedSnapshot->channel) {
                             try { backend->selectChannel(*channel); }
@@ -673,10 +719,11 @@ void DeviceWorker::run(std::stop_token stop) {
                     cachedSnapshot->warnings.insert(cachedSnapshot->warnings.end(), warnings.begin(), warnings.end());
                 }
                 tuning.synchronize(cachedSnapshot->tuning, resetTuning);
-                if(restoreProfile && command->operation==Operation::Open && command->offsetMode!=OffsetMode::Off && tuning.state().receiveHz) {
+                if(restoreProfile && ((command->operation==Operation::Open && command->offsetMode!=OffsetMode::Off) || command->operation==Operation::ResumeReceiver) && tuning.state().receiveHz) {
                     try {
-                        const auto target=savedReceiveFrequency(profileId,cachedSnapshot->channel).value_or(*tuning.state().receiveHz);
-                        const auto initial=planForReceive(target,true,offsetPolicy(*command,demodConfig));
+                        const auto saved=savedReceiveFrequency(profileId,cachedSnapshot->channel);
+                        const auto target=restoredReceiveHz.value_or(saved.value_or(*tuning.state().receiveHz));
+                        const auto initial=planForReceive(target,command->operation==Operation::Open,offsetPolicy(*command,demodConfig));
                         if(initial.newCenterHz) {
                             backend->setCenterForReceive(*initial.newCenterHz,target);
                             auto warnings=std::move(cachedSnapshot->warnings);cachedSnapshot=backend->snapshot();
@@ -742,6 +789,7 @@ void DeviceWorker::run(std::stop_token stop) {
             cachedSnapshot.reset();
             tuning.synchronize({}, true);
         }
+        reply.canResumeReceiver=!resumeProfileId.empty() && (replaying || !opened);
         publish();
         if (!stop.stop_requested()) callback_(std::move(reply));
     }

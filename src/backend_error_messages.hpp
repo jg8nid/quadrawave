@@ -34,6 +34,7 @@ inline constexpr const char* backendErrorSources[] = {
     QT_TRANSLATE_NOOP("BackendErrors", "Stop SigMF recording before changing this receiver setting"),
     QT_TRANSLATE_NOOP("BackendErrors", "Detach the receiver before opening SigMF"),
     QT_TRANSLATE_NOOP("BackendErrors", "No SigMF receiver attached"),
+    QT_TRANSLATE_NOOP("BackendErrors", "The previous receiver could not be uniquely identified"),
     QT_TRANSLATE_NOOP("BackendErrors", "Recording from SigMF playback is not supported"),
     QT_TRANSLATE_NOOP("BackendErrors", "Recording is already active or finalizing"),
     QT_TRANSLATE_NOOP("BackendErrors", "Select a recording directory"),

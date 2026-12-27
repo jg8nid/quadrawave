@@ -16,7 +16,7 @@
 #include <thread>
 
 namespace qw {
-enum class Operation { Scan, Open, Close, SelectChannel, Write, Tune, CenterOnReceive, StartRecording, StopRecording, StartAudioRecording, StopAudioRecording, StartDemod, StopDemod, SetDemodBandwidth, SetAfSink, SetEcssSideband, SetFmDeemphasis, OpenSigmf, RestartPlayback };
+enum class Operation { Scan, Open, Close, SelectChannel, Write, Tune, CenterOnReceive, StartRecording, StopRecording, StartAudioRecording, StopAudioRecording, StartDemod, StopDemod, SetDemodBandwidth, SetAfSink, SetEcssSideband, SetFmDeemphasis, OpenSigmf, RestartPlayback, ResumeReceiver };
 struct Command {
     Operation operation;
     std::size_t index = 0;

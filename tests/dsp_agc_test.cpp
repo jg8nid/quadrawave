@@ -35,4 +35,12 @@ int main() {
     check(gain>9.5f && gain<10.1f,"Carrier AGC did not recover after a sustained fade");
     for(unsigned i=0;i<qw::afRate;++i)gain=carrier.gain(0.05f,true,qw::DspAgcMode::Off);
     check(std::abs(gain-1)<0.001f,"Carrier AGC off did not return to its fallback gain");
+    carrier.configure(qw::afRate);
+    for(unsigned i=0;i<qw::afRate*8;++i)gain=carrier.gain(0.01f,true,qw::DspAgcMode::Slow);
+    check(gain>49.5f && gain<50.1f,"Carrier AGC did not exceed its old 25x gain limit");
+    for(unsigned i=0;i<qw::afRate*8;++i)gain=carrier.gain(0.001f,true,qw::DspAgcMode::Slow);
+    check(gain>98.5f && gain<100.0f,"Carrier AGC did not settle at its new 12 dB higher gain limit");
+    const float weakHeld=gain;
+    for(unsigned i=0;i<qw::afRate;++i)gain=carrier.gain(0.0001f,false,qw::DspAgcMode::Slow);
+    check(gain==weakHeld,"Carrier AGC must hold its increased gain when the carrier is unreliable");
 }

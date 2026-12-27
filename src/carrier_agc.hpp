@@ -28,7 +28,11 @@ public:
         if(!initialized_) {gain_=fallbackGain;initialized_=true;}
         float desired=gain_;
         if(mode==DspAgcMode::Off) desired=fallbackGain;
-        else if(usable && haveCarrier_) desired=std::clamp(0.5f/std::max(carrier_,0.02f),0.0630957f,25.0f);
+        else if(usable && haveCarrier_) {
+            constexpr float targetCarrier=0.5f;
+            constexpr float maxGain=25.0f*3.9810717f; // 12 dB above the previous limit
+            desired=std::clamp(targetCarrier/std::max(carrier_,targetCarrier/maxGain),0.0630957f,maxGain);
+        }
         const auto index=static_cast<std::size_t>(mode);
         const float coefficient=mode==DspAgcMode::Off?bypass_:(desired<gain_?attack_[index]:release_[index]);
         gain_+=coefficient*(desired-gain_);

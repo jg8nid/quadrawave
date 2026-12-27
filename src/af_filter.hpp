@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <vector>
@@ -20,19 +22,39 @@ struct AfFilterConfig {
     int lowHz=50, highHz=4500;
     bool operator==(const AfFilterConfig&) const = default;
 };
+struct AfFilterCoefficients {
+    double b0=1,b1=0,b2=0,a1=0,a2=0;
+};
+inline AfFilterCoefficients afFilterCoefficients(double hz,bool highpass) noexcept {
+    const double w=2*std::numbers::pi*hz/afRate,c=std::cos(w),alpha=std::sin(w)/std::sqrt(2.0),a0=1+alpha;
+    const double b0=(highpass?(1+c):(1-c))/(2*a0);
+    return {b0,(highpass?-2:2)*b0,b0,-2*c/a0,(1-alpha)/a0};
+}
+inline double afFilterGainDb(const AfFilterCoefficients& highpass,const AfFilterCoefficients& lowpass,double hz) noexcept {
+    if(hz<=0 || hz>=afRate/2.0)return -std::numeric_limits<double>::infinity();
+    const auto z=std::polar(1.0,-2*std::numbers::pi*hz/afRate),z2=z*z;
+    const auto response=[&](const AfFilterCoefficients& c) {
+        return (c.b0+c.b1*z+c.b2*z2)/(1.0+c.a1*z+c.a2*z2);
+    };
+    return 20*std::log10(std::abs(response(highpass)*response(lowpass)));
+}
+inline double afFilterGainDb(AfFilterConfig config,double hz) noexcept {
+    if(!config.enabled)return 0;
+    config.lowHz=std::clamp(config.lowHz,20,19000);config.highHz=std::clamp(config.highHz,config.lowHz+1,20000);
+    return afFilterGainDb(afFilterCoefficients(config.lowHz,true),afFilterCoefficients(config.highHz,false),hz);
+}
 // Stereo channels share coefficients, but have independent histories. A short
 // crossfade prevents a discontinuity when bypass or cutoff settings change.
 class AfFilter {
     struct Section {
-        double b0=1,b1=0,b2=0,a1=0,a2=0;
+        AfFilterCoefficients coefficients;
         std::array<double,2> z1{},z2{};
         double run(double x,unsigned ch) noexcept {
-            const double y=b0*x+z1[ch];z1[ch]=b1*x-a1*y+z2[ch];z2[ch]=b2*x-a2*y;return y;
+            const auto& c=coefficients;
+            const double y=c.b0*x+z1[ch];z1[ch]=c.b1*x-c.a1*y+z2[ch];z2[ch]=c.b2*x-c.a2*y;return y;
         }
         void configure(double hz,bool highpass) noexcept {
-            const double w=2*std::numbers::pi*hz/afRate,c=std::cos(w),alpha=std::sin(w)/std::sqrt(2.0),a0=1+alpha;
-            b0=(highpass?(1+c):(1-c))/(2*a0);b1=(highpass?-(1+c):(1-c))/a0;b2=b0;
-            a1=-2*c/a0;a2=(1-alpha)/a0;
+            coefficients=afFilterCoefficients(hz,highpass);
         }
     };
     struct Path {

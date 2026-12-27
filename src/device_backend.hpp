@@ -44,6 +44,7 @@ struct Snapshot {
 struct Reply {
     std::vector<DeviceInfo> devices;
     std::optional<Snapshot> device;
+    bool canResumeReceiver = false;
     std::string error;
     std::optional<TuningState> tuning;
     std::string profileId;

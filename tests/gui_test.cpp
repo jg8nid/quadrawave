@@ -21,6 +21,7 @@
 #include <QCryptographicHash>
 #include <QCheckBox>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QLabel>
 #include <QPushButton>
@@ -67,12 +68,17 @@ struct AutoSamplingState {
     std::atomic<bool> direct{true};
     std::atomic<double> center{23950000};
     std::atomic<int> starts{0};
+    std::atomic<bool> present{true};
+    bool identifiable=false;
 };
 class AutoSamplingTestBackend final : public qw::Backend {
     std::shared_ptr<AutoSamplingState> state_;
 public:
     explicit AutoSamplingTestBackend(std::shared_ptr<AutoSamplingState> state):state_(std::move(state)) {}
-    std::vector<qw::DeviceInfo> scan() override {return {{"Automatic sampling test",{}}};}
+    std::vector<qw::DeviceInfo> scan() override {
+        if(!state_->present.load())return {};
+        return {{"Automatic sampling test",state_->identifiable?"test:unique":""}};
+    }
     void open(std::size_t) override {}
     void close() override {}
     void selectChannel(std::size_t) override {}
@@ -307,16 +313,37 @@ private slots:
         QVERIFY(error->isVisible());QVERIFY(error->text().contains(QStringLiteral("could not be fully restored")));
         start->click();QTRY_VERIFY(stop->isEnabled());
     }
+    void demodAfFilterOverlay() {
+        QSettings().setValue(QStringLiteral("demodFft/visible"),true);
+        qw::MainWindow window;window.show();
+        auto* graph=window.findChild<QWidget*>("demodFftPlot");auto* enabled=window.findChild<QCheckBox*>("afFilterEnabled");
+        auto* low=window.findChild<QSpinBox*>("afFilterLow");auto* high=window.findChild<QSpinBox*>("afFilterHigh");
+        auto* am=window.findChild<QPushButton*>("modeAm");auto* nfm=window.findChild<QPushButton*>("modeNfm");auto* wfm=window.findChild<QPushButton*>("modeWfm");
+        QVERIFY(graph&&enabled&&low&&high&&am&&nfm&&wfm);
+        QTRY_VERIFY(!graph->property("afFilterOverlayVisible").toBool());
+        enabled->setChecked(true);low->setValue(100);high->setValue(3000);
+        QTRY_VERIFY(graph->property("afFilterOverlayVisible").toBool());
+        QTRY_COMPARE(graph->property("afFilterOverlayLow").toInt(),100);
+        QTRY_COMPARE(graph->property("afFilterOverlayHigh").toInt(),3000);
+        nfm->click();enabled->setChecked(true);QTRY_VERIFY(graph->property("afFilterOverlayVisible").toBool());
+        wfm->click();enabled->setChecked(true);QTRY_VERIFY(!graph->property("afFilterOverlayVisible").toBool());
+        am->click();QTRY_VERIFY(graph->property("afFilterOverlayVisible").toBool());
+        enabled->setChecked(false);QTRY_VERIFY(!graph->property("afFilterOverlayVisible").toBool());
+    }
     void afFilterSettings() {
         {
             qw::MainWindow window;auto* action=window.findChild<QAction*>("afFilterAction");auto* dialog=window.findChild<QDialog*>("afFilterDialog");
             auto* enabled=window.findChild<QCheckBox*>("afFilterEnabled");auto* low=window.findChild<QSpinBox*>("afFilterLow");auto* high=window.findChild<QSpinBox*>("afFilterHigh");
+            auto* lowSlider=window.findChild<QSlider*>("afFilterLowSlider");auto* highSlider=window.findChild<QSlider*>("afFilterHighSlider");
             auto* wfm=window.findChild<QPushButton*>("modeWfm");auto* am=window.findChild<QPushButton*>("modeAm");auto* cw=window.findChild<QPushButton*>("modeCw");
-            auto* agc=window.findChild<QComboBox*>("dspAgc");QVERIFY(action&&dialog&&enabled&&low&&high&&wfm&&am&&cw&&agc);
+            auto* agc=window.findChild<QComboBox*>("dspAgc");QVERIFY(action&&dialog&&enabled&&low&&high&&lowSlider&&highSlider&&wfm&&am&&cw&&agc);
             QVERIFY(!enabled->isChecked());QCOMPARE(low->value(),50);QCOMPARE(high->value(),4500);
-            action->trigger();QVERIFY(dialog->isVisible());enabled->setChecked(true);low->setValue(100);high->setValue(4000);
+            action->trigger();QVERIFY(dialog->isVisible());enabled->setChecked(true);
+            lowSlider->setValue(500);QVERIFY(low->value()>50);highSlider->setValue(0);QCOMPARE(high->value(),low->value()+1);
+            low->setValue(100);high->setValue(4000);const int lowPosition=lowSlider->value(),highPosition=highSlider->value();
             wfm->click();QVERIFY(!enabled->isChecked());QCOMPARE(high->value(),15000);
             am->click();QVERIFY(enabled->isChecked());QCOMPARE(low->value(),100);QCOMPARE(high->value(),4000);
+            QCOMPARE(lowSlider->value(),lowPosition);QCOMPARE(highSlider->value(),highPosition);
             cw->click();QCOMPARE(agc->currentData().toInt(),static_cast<int>(qw::DspAgcMode::Fast));
         }
         QSettings().setValue(QStringLiteral("demod/mode"),static_cast<int>(qw::DemodMode::AM));
@@ -682,6 +709,81 @@ private slots:
         QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
         QVERIFY(state->direct.load());QVERIFY(reply->tuning && reply->tuning->receiveHz==23990000);
     }
+    void sigmfMenuAvailability() {
+        qw::MainWindow window;window.show();
+        auto* resume=window.findChild<QAction*>("resumeReceiverAction");auto* openFile=window.findChild<QAction*>("openSigmfAction");
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* attach=window.findChild<QPushButton*>("openButton");
+        QVERIFY(resume&&openFile&&scan&&attach);QVERIFY(!resume->isEnabled());QVERIFY(openFile->isEnabled());
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(attach->isEnabled());attach->click();
+        QTRY_VERIFY(openFile->isEnabled());QVERIFY(!resume->isEnabled());
+    }
+    void sigmfSwitchFromAttachedReceiver() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        const auto base=dir.filePath(QStringLiteral("switch-test"));
+        QFile meta(base+QStringLiteral(".sigmf-meta"));QVERIFY(meta.open(QIODevice::WriteOnly));
+        meta.write(R"({"global":{"core:datatype":"ci8","core:sample_rate":192000},"captures":[{"core:sample_start":0,"core:frequency":6055000}]})");meta.close();
+        QFile data(base+QStringLiteral(".sigmf-data"));QVERIFY(data.open(QIODevice::WriteOnly));
+        const QByteArray samples(192000*2*2,'\0');QCOMPARE(data.write(samples),static_cast<qint64>(samples.size()));data.close();
+        std::optional<qw::Reply> reply;QObject receiver;
+        qw::DeviceWorker worker([&](qw::Reply result) {
+            QMetaObject::invokeMethod(&receiver,[&reply,result=std::move(result)]() mutable {reply=std::move(result);},Qt::QueuedConnection);
+        });
+        worker.submit({qw::Operation::Scan});QTRY_VERIFY(reply && !reply->devices.empty());
+        reply.reset();worker.submit({qw::Operation::Open,0});QTRY_VERIFY(reply && reply->device && !reply->device->playback);
+        QTRY_VERIFY(worker.streamStatus().active);
+        reply.reset();qw::Command originalTune{qw::Operation::Tune};originalTune.receiveHz=100050000;worker.submit(originalTune);
+        QTRY_VERIFY(reply && reply->error.empty() && reply->tuning);QCOMPARE(*reply->tuning->receiveHz,100050000.0);
+        reply.reset();worker.submit({qw::Operation::OpenSigmf,0,{},dir.filePath("missing.sigmf-meta").toStdString()});
+        QTRY_VERIFY(reply.has_value());QVERIFY(!reply->error.empty());QVERIFY(reply->device && !reply->device->playback);QVERIFY(worker.streamStatus().active);
+        reply.reset();worker.submit({qw::Operation::StartRecording,0,{},dir.path().toStdString()});
+        QTRY_VERIFY(reply && reply->error.empty());QTRY_COMPARE(worker.streamStatus().recording.phase,qw::RecordingPhase::Recording);
+        reply.reset();worker.submit({qw::Operation::OpenSigmf,0,{},(base+QStringLiteral(".sigmf-meta")).toStdString()});
+        QTRY_VERIFY(reply.has_value());QVERIFY(!reply->error.empty());QVERIFY(reply->device && !reply->device->playback);
+        QCOMPARE(worker.streamStatus().recording.phase,qw::RecordingPhase::Recording);
+        reply.reset();worker.submit({qw::Operation::StopRecording});QTRY_VERIFY(reply && reply->error.empty());
+        QTRY_COMPARE_WITH_TIMEOUT(worker.streamStatus().recording.phase,qw::RecordingPhase::Completed,5000);
+        reply.reset();qw::Command demod{qw::Operation::StartDemod,0,{},"null"};demod.mode=qw::DemodMode::AM;demod.bandwidthHz=10000;
+        worker.submit(demod);QTRY_VERIFY(reply && reply->error.empty());QTRY_VERIFY(worker.streamStatus().demod.active);
+        reply.reset();worker.submit({qw::Operation::StartAudioRecording,0,{},dir.path().toStdString()});
+        QTRY_VERIFY(reply && reply->error.empty());QTRY_COMPARE(worker.streamStatus().audioRecording.phase,qw::RecordingPhase::Recording);
+        reply.reset();worker.submit({qw::Operation::OpenSigmf,0,{},(base+QStringLiteral(".sigmf-meta")).toStdString()});
+        QTRY_VERIFY(reply.has_value());QVERIFY(!reply->error.empty());QVERIFY(reply->device && !reply->device->playback);
+        QCOMPARE(worker.streamStatus().audioRecording.phase,qw::RecordingPhase::Recording);
+        reply.reset();worker.submit({qw::Operation::StopAudioRecording});QTRY_VERIFY(reply && reply->error.empty());
+        QTRY_COMPARE_WITH_TIMEOUT(worker.streamStatus().audioRecording.phase,qw::RecordingPhase::Completed,5000);
+        reply.reset();worker.submit({qw::Operation::OpenSigmf,0,{},(base+QStringLiteral(".sigmf-meta")).toStdString()});
+        QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());QVERIFY(reply->device && reply->device->playback && reply->canResumeReceiver);
+        QTRY_VERIFY(worker.streamStatus().active);
+        QTRY_VERIFY_WITH_TIMEOUT(worker.streamStatus().playbackEnded,5000);
+        QVERIFY(!worker.streamStatus().active);
+        reply.reset();worker.submit({qw::Operation::ResumeReceiver});QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        QVERIFY(reply->device && !reply->device->playback);QVERIFY(reply->tuning && reply->tuning->receiveHz);
+        QCOMPARE(*reply->tuning->receiveHz,100050000.0);QVERIFY(!reply->canResumeReceiver);QTRY_VERIFY(worker.streamStatus().active);
+        reply.reset();worker.submit({qw::Operation::OpenSigmf,0,{},(base+QStringLiteral(".sigmf-meta")).toStdString()});
+        QTRY_VERIFY(reply && reply->device && reply->device->playback && reply->canResumeReceiver);
+        reply.reset();worker.submit({qw::Operation::Close});QTRY_VERIFY(reply.has_value());
+        QVERIFY(reply->error.empty());QVERIFY(!reply->device);QVERIFY(reply->canResumeReceiver);QVERIFY(!worker.streamStatus().active);
+        reply.reset();worker.submit({qw::Operation::ResumeReceiver});QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        QVERIFY(reply->device && !reply->device->playback && !reply->canResumeReceiver);QVERIFY(reply->tuning && reply->tuning->receiveHz);
+        QCOMPARE(*reply->tuning->receiveHz,100050000.0);QTRY_VERIFY(worker.streamStatus().active);
+        auto state=std::make_shared<AutoSamplingState>();state->identifiable=true;
+        std::optional<qw::Reply> missingReply;
+        qw::DeviceWorker missingWorker([&](qw::Reply result) {
+            QMetaObject::invokeMethod(&receiver,[&missingReply,result=std::move(result)]() mutable {missingReply=std::move(result);},Qt::QueuedConnection);
+        },{},[state]{return std::make_unique<AutoSamplingTestBackend>(state);});
+        missingWorker.submit({qw::Operation::Scan});QTRY_VERIFY(missingReply && !missingReply->devices.empty());
+        missingReply.reset();missingWorker.submit({qw::Operation::Open,0});QTRY_VERIFY(missingReply && missingReply->device);
+        missingReply.reset();missingWorker.submit({qw::Operation::OpenSigmf,0,{},(base+QStringLiteral(".sigmf-meta")).toStdString()});
+        QTRY_VERIFY(missingReply && missingReply->device && missingReply->device->playback && missingReply->canResumeReceiver);
+        state->present=false;
+        missingReply.reset();missingWorker.submit({qw::Operation::ResumeReceiver});QTRY_VERIFY(missingReply.has_value());
+        QVERIFY(!missingReply->error.empty());QVERIFY(missingReply->device && missingReply->device->playback);
+        QVERIFY(missingWorker.streamStatus().active);
+        missingReply.reset();missingWorker.submit({qw::Operation::Close});QTRY_VERIFY(missingReply.has_value());
+        QVERIFY(!missingReply->device && missingReply->canResumeReceiver);
+        missingReply.reset();missingWorker.submit({qw::Operation::ResumeReceiver});QTRY_VERIFY(missingReply.has_value());
+        QVERIFY(!missingReply->error.empty());QVERIFY(!missingReply->device && missingReply->canResumeReceiver);
+    }
     void sigmfPlaybackIgnoresHardwareOffset() {
         QTemporaryDir dir;QVERIFY(dir.isValid());
         const auto base=dir.filePath(QStringLiteral("offset-test"));
@@ -694,7 +796,9 @@ private slots:
             QMetaObject::invokeMethod(&receiver,[&reply,result=std::move(result)]() mutable {reply=std::move(result);},Qt::QueuedConnection);
         });
         worker.submit({qw::Operation::OpenSigmf,0,{},(base+QStringLiteral(".sigmf-meta")).toStdString()});
-        QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());QVERIFY(reply->device && reply->device->playback);
+        QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());QVERIFY(reply->device && reply->device->playback && !reply->canResumeReceiver);
+        reply.reset();worker.submit({qw::Operation::ResumeReceiver});QTRY_VERIFY(reply.has_value());QVERIFY(!reply->error.empty());
+        QVERIFY(reply->device && reply->device->playback);QVERIFY(worker.streamStatus().active);
         reply.reset();qw::Command start{qw::Operation::StartDemod,0,{},"null"};
         start.mode=qw::DemodMode::ECSS;start.bandwidthHz=10000;start.offsetMode=qw::OffsetMode::Auto;
         worker.submit(start);QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
@@ -1122,6 +1226,16 @@ private slots:
         QVERIFY(window.findChild<QLineEdit*>("receiveFrequency")->text().contains(QStringLiteral("101")));
         QVERIFY(!window.findChild<QLabel*>("mainDeviceError")->isVisible());
     }
+    void iqRecordingDirectoryOpensOnce() {
+        qw::MainWindow window;window.show();
+        auto* choose=window.findChild<QPushButton*>("chooseRecordingDirectory");QVERIFY(choose);
+        int opened=0;QTimer closer;
+        connect(&closer,&QTimer::timeout,&window,[&] {
+            if(auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {++opened;dialog->reject();}
+        });
+        closer.start(20);choose->click();closer.stop();
+        QCOMPARE(opened,1);
+    }
     void iqRecordingFormat() {
         QTemporaryDir dir;QVERIFY(dir.isValid());QSettings().setValue(QStringLiteral("sigmf/directory"),dir.path());
         {
@@ -1226,7 +1340,8 @@ private slots:
         auto* startDemod=window.findChild<QPushButton*>("startDemodButton");auto* stopDemod=window.findChild<QPushButton*>("stopDemodButton");
         auto* startAf=window.findChild<QPushButton*>("startAudioRecordingButton");auto* stopAf=window.findChild<QPushButton*>("stopAudioRecordingButton");
         auto* sink=window.findChild<QComboBox*>("audioSink");
-        QVERIFY(split&&pane&&iqDir&&afDir&&iqStatus&&afStatus&&scan&&open&&startIq&&stopIq&&startDemod&&stopDemod&&startAf&&stopAf&&sink);
+        auto* openSigmf=window.findChild<QAction*>("openSigmfAction");
+        QVERIFY(split&&pane&&iqDir&&afDir&&iqStatus&&afStatus&&scan&&open&&startIq&&stopIq&&startDemod&&stopDemod&&startAf&&stopAf&&sink&&openSigmf);
         split->setSizes({950,300});QCoreApplication::processEvents();
         const int originalWidth=pane->width();QVERIFY(originalWidth<=305);
         QCOMPARE(iqDir->toPlainText(),QDir::toNativeSeparators(path));QCOMPARE(afDir->toPlainText(),QDir::toNativeSeparators(path));
@@ -1236,11 +1351,15 @@ private slots:
         QVERIFY(iqDir->height()>iqDir->fontMetrics().height());QVERIFY(afDir->height()>afDir->fontMetrics().height());
         QTRY_COMPARE(pane->horizontalScrollBar()->maximum(),0);
         QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();QTRY_VERIFY(startIq->isEnabled());
+        QVERIFY(openSigmf->isEnabled());
         startIq->click();QTRY_VERIFY(stopIq->isEnabled());
+        QVERIFY(!openSigmf->isEnabled());
         QVERIFY(window.findChild<QLabel*>("iqRecordingIndicator")->isVisible());
         QVERIFY(!window.findChild<QPushButton*>("chooseRecordingDirectory")->isEnabled());
         window.findChild<QDialog*>("iqRecordingDetails")->close();QVERIFY(stopIq->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(iqStatus->toPlainText().contains(path),5000);
+        for(const auto* field:{"Started:","Directory:","File:","File size:","Elapsed:","Format:"})
+            QVERIFY2(iqStatus->toPlainText().contains(QString::fromLatin1(field)),field);
         QVERIFY(iqStatus->height()>iqStatus->fontMetrics().height()*2);
         QCOMPARE(pane->width(),originalWidth);QCOMPARE(pane->horizontalScrollBar()->maximum(),0);
         sink->setCurrentIndex(sink->findData("null"));QTRY_VERIFY(startDemod->isEnabled());startDemod->click();QTRY_VERIFY(stopDemod->isEnabled());
@@ -1254,11 +1373,17 @@ private slots:
         QVERIFY(window.findChild<QLabel*>("audioRecordingIndicator")->isVisible());
         QVERIFY(!window.findChild<QComboBox*>("audioRecordingFormat")->isEnabled());
         QVERIFY(afStatus->toPlainText().contains(QStringLiteral("Started:")));
+        QVERIFY(afStatus->toPlainText().contains(QStringLiteral("Directory:")));
+        QVERIFY(afStatus->toPlainText().contains(QStringLiteral("File:")));
         QVERIFY(afStatus->toPlainText().contains(QStringLiteral("File size:")));
         QVERIFY(afStatus->toPlainText().contains(QStringLiteral("Elapsed:")));
+        QVERIFY(afStatus->toPlainText().contains(QStringLiteral("Format:")));
         QVERIFY(afStatus->height()>afStatus->fontMetrics().height()*2);
         QCOMPARE(pane->width(),originalWidth);QCOMPARE(pane->horizontalScrollBar()->maximum(),0);
         stopAf->click();QTRY_VERIFY(startAf->isEnabled());stopIq->click();QTRY_VERIFY(startIq->isEnabled());
+        QTRY_VERIFY(openSigmf->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(afStatus->toPlainText().contains(QStringLiteral("Recording saved")),5000);
+        QTRY_VERIFY_WITH_TIMEOUT(iqStatus->toPlainText().contains(QStringLiteral("Recording saved")),5000);
         QCOMPARE(pane->width(),originalWidth);QCOMPARE(pane->horizontalScrollBar()->maximum(),0);
     }
 };

@@ -480,6 +480,10 @@ Squelch : %7%</translation>
             <translation>Enregistrements SigMF (*.sigmf-meta *.sigmf-data)</translation>
         </message>
         <message>
+            <source>Resume receiver</source>
+            <translation>Reprendre la réception du périphérique</translation>
+        </message>
+        <message>
             <location line="+3"></location>
             <source>Restart SigMF playback</source>
             <translation>Recommencer la lecture SigMF</translation>
@@ -2015,6 +2019,10 @@ Pas : %4 Hz · Origine : %5 Hz</translation>
         <translation>Déconnectez le récepteur avant d’ouvrir SigMF</translation>
     </message>
     <message>
+        <source>The previous receiver could not be uniquely identified</source>
+        <translation>Le récepteur précédent n’a pas pu être identifié de manière unique</translation>
+    </message>
+    <message>
         <source>No SigMF receiver attached</source>
         <translation>Aucun récepteur SigMF connecté</translation>
     </message>
@@ -2340,6 +2348,10 @@ Pas : %4 Hz · Origine : %5 Hz</translation>
     <message>
         <source>No demodulated signal</source>
         <translation>Aucun signal démodulé</translation>
+    </message>
+    <message>
+        <source>AF filter (dB)</source>
+        <translation>Filtre AF (dB)</translation>
     </message>
     <message>
         <source>dB rel.</source>

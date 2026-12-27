@@ -28,6 +28,8 @@ class QFormLayout;
 class QTreeWidget;
 class QGroupBox;
 class QTextEdit;
+class QVBoxLayout;
+class QMenu;
 
 namespace qw {
 inline constexpr int defaultWfmBandwidthHz=150000;
@@ -55,6 +57,9 @@ private:
     std::optional<RigResponse> rigRequest(const RigRequest& request);
     void renderStreamStatus();
     void showRecordingError(bool audio,const QString& error);
+    void renderRecordingStatus(const StreamStatus& state);
+    void setupRecordingControls(QWidget* spectrumPanel,QVBoxLayout* spectrumLayout);
+    void setupDeviceSettings(QMenu* file);
     void updateSpectrumPassband(const DemodStatus* applied=nullptr);
     void syncSsbCutControls();
     void updateSsbCutWidth(int width);
@@ -96,6 +101,8 @@ private:
     QAction* autoStartDemod_=nullptr;
     QAction* openSigmf_=nullptr;
     QAction* restartSigmf_=nullptr;
+    QAction* resumeReceiver_=nullptr;
+    bool canResumeReceiver_=false;
     QAction* closeSigmf_=nullptr;
     QComboBox* devices_ = nullptr;
     QPushButton* scan_ = nullptr;
@@ -128,6 +135,7 @@ private:
     QLabel* afFilterMode_=nullptr;
     QCheckBox* afFilterEnabled_=nullptr;
     QSpinBox *afFilterLow_=nullptr,*afFilterHigh_=nullptr;
+    QSlider *afFilterLowSlider_=nullptr,*afFilterHighSlider_=nullptr;
     QComboBox* amBandwidth_ = nullptr;
     QButtonGroup* modeButtons_=nullptr;
     QComboBox* wfmVariant_=nullptr;

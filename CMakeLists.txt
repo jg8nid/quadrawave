@@ -62,7 +62,7 @@ install(FILES "${pocketfft_dir}/LICENSE.md" "${pocketfft_dir}/NOTICE.txt"
     DESTINATION share/doc/quadrawave/pocketfft)
 
 set(quadrawave_common_sources
-    src/main_window.cpp src/main_window_rig.cpp src/main_window.hpp src/rig_control.cpp src/ui_language.cpp
+    src/main_window.cpp src/main_window_device.cpp src/main_window_recording.cpp src/main_window_rig.cpp src/main_window.hpp src/rig_control.cpp src/ui_language.cpp
     src/audio_recorder.cpp src/sigmf_recorder.cpp src/sigmf_backend.cpp
     src/device_profile.cpp src/device_setting_policy.cpp src/device_worker.cpp src/tuning_controller.cpp
     src/am_demod.cpp src/fm_demod.cpp src/ssb_demod.cpp src/cw_demod.cpp src/ecss_demod.cpp src/dsp_agc.cpp
