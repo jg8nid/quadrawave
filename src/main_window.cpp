@@ -11,6 +11,7 @@
 #include "s_meter_widget.hpp"
 #include "device_profile.hpp"
 #include "ui_language.hpp"
+#include "window_visibility_toggle.hpp"
 #include "af_output.hpp"
 #include <QAction>
 #include <QActionGroup>
@@ -40,6 +41,7 @@
 #include <QMenuBar>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QSettings>
 #include <QMetaObject>
 #include <QPushButton>
@@ -107,29 +109,44 @@ void centerFormFields(QFormLayout* form) {
 // of one; they are not calibrated RF or audio dBFS.
 class DemodSpectrumView final : public QWidget {
 public:
-    explicit DemodSpectrumView(QWidget* parent):QWidget(parent) {
+    explicit DemodSpectrumView(QWidget* parent,bool fixedAfAxis=false):QWidget(parent),fixedAfAxis_(fixedAfAxis) {
         setObjectName(QStringLiteral("demodFftPlot"));setMinimumHeight(100);
+        if(fixedAfAxis_)setMouseTracking(true);
         setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Expanding);
-        QSettings settings;const int low=settings.value(QStringLiteral("demodFft/levelLow"),-120).toInt();
-        const int high=settings.value(QStringLiteral("demodFft/levelHigh"),0).toInt();
+        const auto prefix=fixedAfAxis_?QStringLiteral("demodFftWindow/"):QStringLiteral("demodFft/");
+        levelLowKey_=prefix+QStringLiteral("levelLow");levelHighKey_=prefix+QStringLiteral("levelHigh");
+        QSettings settings;const int low=settings.value(levelLowKey_,-120).toInt();
+        const int high=settings.value(levelHighKey_,0).toInt();
         setLevelRange(low>=-200 && high<=20 && low<high?low:-120,low>=-200 && high<=20 && low<high?high:0);
     }
     void setLevelRange(int low,int high) {
         if(low< -200 || high>20 || low>=high)return;
         levelLow_=low;levelHigh_=high;setProperty("levelLow",low);setProperty("levelHigh",high);
-        QSettings settings;settings.setValue(QStringLiteral("demodFft/levelLow"),low);settings.setValue(QStringLiteral("demodFft/levelHigh"),high);update();
+        QSettings settings;settings.setValue(levelLowKey_,low);settings.setValue(levelHighKey_,high);update();
     }
     void setFrame(std::shared_ptr<const SpectrumFrame> frame,double requestedMax) {
-        frame_=std::move(frame);maxHz_=requestedMax;setProperty("spectrumReady",static_cast<bool>(frame_));update();
+        frame_=std::move(frame);maxHz_=requestedMax;setProperty("spectrumReady",static_cast<bool>(frame_));
+        const double available=frame_ && frame_->sampleRateHz>0?frame_->sampleRateHz/2:0;
+        setProperty("displayMaxHz",fixedAfAxis_?maxHz_:available>0?std::min(maxHz_,available):maxHz_);
+        setProperty("fftAvailableHz",std::min(maxHz_,available));update();
     }
     void setAfFilter(AfFilterConfig config,bool allowed) {
         const bool visible=config.enabled && allowed;
         setProperty("afFilterOverlayVisible",visible);
         setProperty("afFilterOverlayLow",config.lowHz);setProperty("afFilterOverlayHigh",config.highHz);
+        setProperty("afFilterOverlayType",static_cast<int>(config.type));
         if(filter_==config && overlayVisible_==visible)return;
-        filter_=config;overlayVisible_=visible;update();
+        filter_=config;filterDesign_=designAfFilter(config);overlayVisible_=visible;update();
     }
 protected:
+    void mouseMoveEvent(QMouseEvent* event) override {
+        if(fixedAfAxis_) {cursorPos_=event->position();update();}
+        QWidget::mouseMoveEvent(event);
+    }
+    void leaveEvent(QEvent* event) override {
+        if(fixedAfAxis_) {cursorPos_.reset();setProperty("cursorFrequencyHz",QVariant());update();}
+        QWidget::leaveEvent(event);
+    }
     void contextMenuEvent(QContextMenuEvent* event) override {
         if(event->pos().x()>=42 || event->pos().y()<8 || event->pos().y()>height()-22) {event->ignore();return;}
         const auto trText=[](const char* text){return QCoreApplication::translate("DemodSpectrum",text);};
@@ -153,12 +170,19 @@ protected:
         painter.setPen(QColor(80,90,90));painter.drawRect(plot);
         painter.setPen(QColor(190,200,195));
         const bool haveFrame=frame_ && !frame_->dbfs.empty() && frame_->sampleRateHz>0;
-        if(!haveFrame && !overlayVisible_) {
+        if(!haveFrame && !overlayVisible_ && !fixedAfAxis_) {
             painter.drawText(plot,Qt::AlignCenter,QCoreApplication::translate("DemodSpectrum","No demodulated signal"));return;
         }
         const auto n=haveFrame?frame_->dbfs.size():0;
-        const double upper=std::max(1.,haveFrame?std::min(maxHz_,frame_->sampleRateHz/2):maxHz_);
-        const auto binCount=haveFrame?std::min(n/2,static_cast<std::size_t>(std::floor(upper*static_cast<double>(n)/frame_->sampleRateHz))):0;
+        const double upper=std::max(1.,fixedAfAxis_?maxHz_:haveFrame?std::min(maxHz_,frame_->sampleRateHz/2):maxHz_);
+        const double available=haveFrame?std::min(upper,frame_->sampleRateHz/2):0;
+        const auto binCount=haveFrame?std::min(n/2,static_cast<std::size_t>(std::floor(available*static_cast<double>(n)/frame_->sampleRateHz))):0;
+        if(haveFrame && fixedAfAxis_ && available<upper) {
+            const double start=plot.left()+plot.width()*available/upper;
+            const QRectF missing(start,plot.top(),plot.right()-start,plot.height());
+            painter.fillRect(missing,QBrush(QColor(120,120,120,100),Qt::BDiagPattern));
+            if(missing.width()>75) {painter.setPen(QColor(170,182,176));painter.drawText(missing,Qt::AlignCenter,QCoreApplication::translate("DemodSpectrum","No FFT data"));}
+        }
         const double top=levelHigh_, bottom=levelLow_;
         const auto metrics=painter.fontMetrics();
         const int yIntervals=std::max(1,std::min({4,static_cast<int>(plot.height()/(metrics.height()+5)),levelHigh_-levelLow_}));
@@ -171,12 +195,12 @@ protected:
             painter.setPen(QColor(170,182,176));
             painter.drawText(QRectF(0,y-metrics.height()/2.,39,metrics.height()),Qt::AlignRight|Qt::AlignVCenter,QString::number(value,'f',yDecimals));
         }
-        const QString maxLabel=QStringLiteral("%1 kHz").arg(upper/1000.,0,'g',3);
+        const QString maxLabel=QStringLiteral("%1 kHz").arg(upper/1000.,0,'g',5);
         const int xIntervals=plot.width()>=4*(metrics.horizontalAdvance(maxLabel)+12)?4:2;
         for(int i=0;i<=xIntervals;++i) {
             const double x=plot.left()+plot.width()*i/xIntervals;
             painter.setPen(QColor(53,65,63));painter.drawLine(QPointF(x,plot.top()),QPointF(x,plot.bottom()));
-            const QString label=i==xIntervals?maxLabel:QString::number(upper*i/(1000*xIntervals),'g',3);
+            const QString label=i==xIntervals?maxLabel:QString::number(upper*i/(1000*xIntervals),'g',5);
             const double labelWidth=std::min(plot.width(),static_cast<double>(metrics.horizontalAdvance(label)+4));
             const double left=std::clamp(x-labelWidth/2,plot.left(),plot.right()-labelWidth);
             painter.setPen(QColor(170,182,176));
@@ -186,9 +210,10 @@ protected:
         painter.drawText(QRectF(plot.left()+2,plot.top()+1,60,metrics.height()),Qt::AlignLeft|Qt::AlignVCenter,QCoreApplication::translate("DemodSpectrum","dB rel."));
         QPainterPath path;const int pixels=std::max(1,static_cast<int>(plot.width()));
         if(haveFrame) {
-            for(int x=0;x<pixels;++x) {
-                const auto first=static_cast<std::size_t>(x)*binCount/static_cast<std::size_t>(pixels);
-                const auto last=std::max(first,std::min(binCount,(static_cast<std::size_t>(x+1)*binCount)/static_cast<std::size_t>(pixels)));
+            const int dataPixels=std::clamp(static_cast<int>(std::ceil(pixels*available/upper)),1,pixels);
+            for(int x=0;x<dataPixels;++x) {
+                const auto first=static_cast<std::size_t>(x)*binCount/static_cast<std::size_t>(dataPixels);
+                const auto last=std::max(first,std::min(binCount,(static_cast<std::size_t>(x+1)*binCount)/static_cast<std::size_t>(dataPixels)));
                 float value=-150.f;for(auto k=first;k<=last;++k)value=std::max(value,frame_->dbfs[(n/2+k)%n]);
                 const double y=plot.bottom()-std::clamp((static_cast<double>(value)-bottom)/(top-bottom),0.,1.)*plot.height();
                 if(x==0)path.moveTo(plot.left(),y);else path.lineTo(plot.left()+x,y);
@@ -207,24 +232,39 @@ protected:
             const auto caption=QCoreApplication::translate("DemodSpectrum","AF filter (dB)");
             const double captionWidth=std::min(plot.width(),static_cast<double>(metrics.horizontalAdvance(caption)+5));
             painter.drawText(QRectF(plot.right()-captionWidth-2,plot.top()+1,captionWidth,metrics.height()),Qt::AlignRight|Qt::AlignVCenter,caption);
-            const auto hp=afFilterCoefficients(filter_.lowHz,true),lp=afFilterCoefficients(filter_.highHz,false);
             QPainterPath response;
             for(int x=0;x<pixels;++x) {
                 const double hz=upper*x/std::max(1,pixels-1);
                 if(hz>=afRate/2.0)break;
-                const double gain=std::clamp(afFilterGainDb(hp,lp,hz),-60.,0.);
+                const double gain=std::clamp(afFilterDesignGainDb(filterDesign_,hz),-60.,0.);
                 const double y=plot.bottom()-(gain+60.)/60.*plot.height();
                 if(x==0)response.moveTo(plot.left(),y);else response.lineTo(plot.left()+x,y);
             }
             painter.setClipRect(plot.adjusted(-1,-1,1,1));painter.setPen(QPen(color,1.4));painter.drawPath(response);painter.setClipping(false);
         }
+        if(fixedAfAxis_ && cursorPos_ && plot.contains(*cursorPos_)) {
+            const double hz=(cursorPos_->x()-plot.left())/plot.width()*upper;
+            setProperty("cursorFrequencyHz",hz);
+            painter.setPen(QPen(QColor(220,230,225,190),1,Qt::DashLine));
+            painter.drawLine(QPointF(cursorPos_->x(),plot.top()),QPointF(cursorPos_->x(),plot.bottom()));
+            const QString label=QStringLiteral("%1 Hz").arg(QLocale().toString(qRound64(hz)));
+            const double labelWidth=std::min(plot.width(),static_cast<double>(metrics.horizontalAdvance(label)+10));
+            const double left=std::clamp(cursorPos_->x()+6,plot.left(),plot.right()-labelWidth);
+            const QRectF labelRect(left,plot.top()+metrics.height()+4,labelWidth,metrics.height()+4);
+            painter.fillRect(labelRect,QColor(20,24,26,230));painter.setPen(QColor(220,230,225));
+            painter.drawText(labelRect,Qt::AlignCenter,label);
+        } else if(fixedAfAxis_)setProperty("cursorFrequencyHz",QVariant());
     }
 private:
     std::shared_ptr<const SpectrumFrame> frame_;
     double maxHz_=16000;
     int levelLow_=-120,levelHigh_=0;
     AfFilterConfig filter_;
+    AfFilterDesign filterDesign_;
     bool overlayVisible_=false;
+    bool fixedAfAxis_=false;
+    std::optional<QPointF> cursorPos_;
+    QString levelLowKey_,levelHighKey_;
 };
 // Mirrors layout sizing without hiding or reparenting the live controls.
 class FormSizeProxy final : public QWidget {
@@ -995,6 +1035,10 @@ MainWindow::MainWindow() {
     auto* afFilterLayout=new QFormLayout(afFilterDialog);
     afFilterMode_=new QLabel(afFilterDialog);afFilterMode_->setObjectName(QStringLiteral("afFilterMode"));afFilterLayout->addRow(afFilterMode_);
     afFilterEnabled_=new QCheckBox(tr("Enable AF filter"),afFilterDialog);afFilterEnabled_->setObjectName(QStringLiteral("afFilterEnabled"));
+    afFilterType_=new QComboBox(afFilterDialog);afFilterType_->setObjectName(QStringLiteral("afFilterType"));
+    afFilterType_->addItem(tr("Butterworth (2nd order)"),static_cast<int>(AfFilterType::Butterworth2));
+    afFilterType_->addItem(tr("Inverse Chebyshev (8th order)"),static_cast<int>(AfFilterType::InverseChebyshev8));
+    afFilterType_->setToolTip(tr("Each cutoff is the -3 dB point of its individual filter. The inverse Chebyshev stopband attenuation is 60 dB."));
     afFilterLow_=new QSpinBox(afFilterDialog);afFilterLow_->setObjectName(QStringLiteral("afFilterLow"));afFilterLow_->setRange(20,19000);afFilterLow_->setSuffix(tr(" Hz"));
     afFilterHigh_=new QSpinBox(afFilterDialog);afFilterHigh_->setObjectName(QStringLiteral("afFilterHigh"));afFilterHigh_->setRange(21,20000);afFilterHigh_->setSuffix(tr(" Hz"));
     const auto addAfSlider=[this,afFilterDialog,afFilterLayout](const QString& label,const char* name,QSpinBox* value,int minimum,int maximum) {
@@ -1012,12 +1056,14 @@ MainWindow::MainWindow() {
         return slider;
     };
     afFilterLayout->addRow(afFilterEnabled_);
+    afFilterLayout->addRow(tr("Filter type"),afFilterType_);
     afFilterLowSlider_=addAfSlider(tr("Low cut frequency"),"afFilterLowSlider",afFilterLow_,20,19000);
     afFilterHighSlider_=addAfSlider(tr("High cut frequency"),"afFilterHighSlider",afFilterHigh_,21,20000);
-    auto* afFilterAction=new QAction(tr("AF filter settings…"),this);afFilterAction->setObjectName(QStringLiteral("afFilterAction"));
+    auto* afFilterAction=new QAction(tr("AF filter settings"),this);afFilterAction->setObjectName(QStringLiteral("afFilterAction"));
     file->insertAction(openSigmf_,afFilterAction);
-    connect(afFilterAction,&QAction::triggered,this,[afFilterDialog]{afFilterDialog->show();afFilterDialog->raise();afFilterDialog->activateWindow();});
+    new WindowVisibilityToggle(afFilterAction,afFilterDialog,QKeySequence(QStringLiteral("Ctrl+L")));
     connect(afFilterEnabled_,&QCheckBox::toggled,this,[this]{saveAfFilterSettings();});
+    connect(afFilterType_,&QComboBox::currentIndexChanged,this,[this]{saveAfFilterSettings();});
     connect(afFilterLow_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int value){afFilterHigh_->setMinimum(value+1);saveAfFilterSettings();});
     connect(afFilterHigh_,qOverload<int>(&QSpinBox::valueChanged),this,[this]{saveAfFilterSettings();});
     loadAfFilterSettings();
@@ -1191,10 +1237,39 @@ MainWindow::MainWindow() {
     demodFftOptions->addWidget(demodFftDc);demodFftOptions->addStretch();demodFftOptions->addWidget(demodFftLimit);
     demodFftLayout->addLayout(demodFftOptions);demodFftPanel->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);controlLayout->addWidget(demodFftPanel,1);
     connect(demodFftLimit,&QComboBox::currentIndexChanged,this,[demodFftLimit]{QSettings().setValue(QStringLiteral("demodFft/wfmMaxHz"),demodFftLimit->currentData());});
-    const auto fftVisible=[this,demodFftToggle,demodFftPanel](bool visible) {
+    auto* demodWindow=new QDialog(this);demodWindow->setObjectName(QStringLiteral("demodSpectrumWindow"));
+    demodWindow->setWindowTitle(tr("Demodulated signal spectrum"));demodWindow->resize(960,420);
+    auto* demodWindowLayout=new QVBoxLayout(demodWindow);
+    auto* demodWindowPlot=new DemodSpectrumView(demodWindow,true);demodWindowPlot->setObjectName(QStringLiteral("demodFftWindowPlot"));
+    demodWindowLayout->addWidget(demodWindowPlot,1);
+    auto* demodWindowOptions=new QHBoxLayout;
+    auto* demodWindowDc=new QCheckBox(tr("Remove DC"),demodWindow);demodWindowDc->setObjectName(QStringLiteral("demodFftWindowDc"));
+    demodWindowDc->setToolTip(demodFftDc->toolTip());demodWindowDc->setChecked(demodFftDc->isChecked());
+    auto* demodWindowLimit=new QComboBox(demodWindow);demodWindowLimit->setObjectName(QStringLiteral("demodFftWindowLimit"));
+    for(int limit:{3000,6000,12000})if(limit<=afRate/2.0)demodWindowLimit->addItem(tr("%1 kHz").arg(limit/1000),limit);
+    demodWindowLimit->addItem(tr("AF Nyquist (%1 kHz)").arg(QString::number(afRate/2000.0,'g',5)),0);
+    const int savedWindowLimit=demodWindowLimit->findData(QSettings().value(QStringLiteral("demodFftWindow/maxHz"),0));
+    demodWindowLimit->setCurrentIndex(savedWindowLimit>=0?savedWindowLimit:demodWindowLimit->count()-1);
+    auto* demodWindowLimitLabel=new QLabel(tr("Maximum frequency:"),demodWindow);demodWindowLimitLabel->setBuddy(demodWindowLimit);
+    demodWindowOptions->addWidget(demodWindowDc);demodWindowOptions->addStretch();
+    demodWindowOptions->addWidget(demodWindowLimitLabel);demodWindowOptions->addWidget(demodWindowLimit);
+    demodWindowLayout->addLayout(demodWindowOptions);
+    connect(demodWindowLimit,&QComboBox::currentIndexChanged,this,[demodWindowLimit] {QSettings().setValue(QStringLiteral("demodFftWindow/maxHz"),demodWindowLimit->currentData());});
+    connect(demodWindowDc,&QCheckBox::toggled,demodFftDc,&QCheckBox::setChecked);
+    connect(demodFftDc,&QCheckBox::toggled,demodWindowDc,&QCheckBox::setChecked);
+    auto* demodWindowAction=viewMenu->addAction(tr("Demodulated signal spectrum"));
+    demodWindowAction->setObjectName(QStringLiteral("demodSpectrumWindowAction"));demodWindowAction->setCheckable(true);
+    demodWindowAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+F")));demodWindowAction->setShortcutContext(Qt::ApplicationShortcut);
+    connect(demodWindow,&QDialog::finished,this,[demodWindowAction]{demodWindowAction->setChecked(false);});
+    connect(demodWindowAction,&QAction::toggled,this,[this,demodWindow,demodFftToggle](bool visible) {
+        if(visible) {demodWindow->show();demodWindow->raise();demodWindow->activateWindow();}
+        else demodWindow->hide();
+        if(worker_)worker_->setDemodSpectrumEnabled(visible || demodFftToggle->isChecked());
+    });
+    const auto fftVisible=[this,demodFftToggle,demodFftPanel,demodWindowAction](bool visible) {
         demodFftToggle->setArrowType(visible?Qt::DownArrow:Qt::RightArrow);demodFftPanel->setVisible(visible);
         QSettings().setValue(QStringLiteral("demodFft/visible"),visible);
-        if(worker_)worker_->setDemodSpectrumEnabled(visible);
+        if(worker_)worker_->setDemodSpectrumEnabled(visible || demodWindowAction->isChecked());
     };
     connect(demodFftToggle,&QToolButton::toggled,this,fftVisible);
     const bool initialFftVisible=QSettings().value(QStringLiteral("demodFft/visible"),available.height()>=1000).toBool();
@@ -1215,11 +1290,9 @@ MainWindow::MainWindow() {
     connect(bookmarkList_,&QTreeWidget::currentItemChanged,this,[this]{if(worker_)refreshControls();});
     bookmarkList_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(bookmarkList_,&QWidget::customContextMenuRequested,this,[this](const QPoint& pos){auto* item=bookmarkList_->itemAt(pos);if(!item||!item->parent()||busy_)return;const int index=item->data(0,Qt::UserRole).toInt();QMenu menu(bookmarkList_);auto* edit=menu.addAction(tr("Edit bookmark…"));auto* remove=menu.addAction(tr("Delete bookmark…"));auto* chosen=menu.exec(bookmarkList_->viewport()->mapToGlobal(pos));if(chosen==edit)editBookmark(index);else if(chosen==remove)deleteBookmark(index);});
-    auto* showBookmarks=bookmarksMenu->addAction(tr("Show bookmark list"));
+    auto* showBookmarks=bookmarksMenu->addAction(tr("Bookmark list"));
     showBookmarks->setObjectName(QStringLiteral("showBookmarkList"));
-    showBookmarks->setShortcut(QKeySequence(QStringLiteral("Ctrl+B")));
-    const auto showBookmarkWindow=[this]{bookmarkWindow_->show();bookmarkWindow_->raise();bookmarkWindow_->activateWindow();};
-    connect(showBookmarks,&QAction::triggered,this,showBookmarkWindow);
+    new WindowVisibilityToggle(showBookmarks,bookmarkWindow_,QKeySequence(QStringLiteral("Ctrl+B")));
     auto* showSpectrumBookmarks=bookmarksMenu->addAction(tr("Show bookmarks on spectrum"));
     showSpectrumBookmarks->setObjectName(QStringLiteral("showSpectrumBookmarks"));showSpectrumBookmarks->setCheckable(true);
     showSpectrumBookmarks->setChecked(QSettings().value(QStringLiteral("bookmarks/spectrumVisible"),true).toBool());
@@ -1322,13 +1395,13 @@ MainWindow::MainWindow() {
         // Queue a copyable value to the GUI event loop; never access widgets here.
         QMetaObject::invokeMethod(this, [this, reply = std::move(reply)]() mutable { receive(std::move(reply)); }, Qt::QueuedConnection);
     });
-    worker_->setAfFilter({afFilterEnabled_->isChecked(),afFilterLow_->value(),afFilterHigh_->value()});
+    worker_->setAfFilter({afFilterEnabled_->isChecked(),afFilterLow_->value(),afFilterHigh_->value(),static_cast<AfFilterType>(afFilterType_->currentData().toInt())});
     worker_->setDemodSpectrumDcRemoval(demodFftDc->isChecked());
-    worker_->setDemodSpectrumEnabled(demodFftToggle->isChecked());
+    worker_->setDemodSpectrumEnabled(demodFftToggle->isChecked() || demodWindowAction->isChecked());
     auto* demodFftTimer=new QTimer(this);
-    connect(demodFftTimer,&QTimer::timeout,this,[this,demodFft,demodFftToggle,demodFftLimit] {
-        if(!demodFftToggle->isChecked())return;
-        demodFft->setAfFilter({afFilterEnabled_->isChecked(),afFilterLow_->value(),afFilterHigh_->value()},!isFm(configuredMode_));
+    connect(demodFftTimer,&QTimer::timeout,this,[this,demodFft,demodFftToggle,demodFftLimit,demodWindowAction,demodWindowPlot,demodWindowLimit] {
+        if(!demodFftToggle->isChecked() && !demodWindowAction->isChecked())return;
+        const AfFilterConfig filter{afFilterEnabled_->isChecked(),afFilterLow_->value(),afFilterHigh_->value(),static_cast<AfFilterType>(afFilterType_->currentData().toInt())};
         demodFftLimit->setVisible(isFm(configuredMode_));
         double upper=4000;
         if(configuredMode_==DemodMode::AM || configuredMode_==DemodMode::ECSS)upper=amBandwidth_->currentData().toDouble()/2;
@@ -1336,7 +1409,12 @@ MainWindow::MainWindow() {
         else if(isSsb(configuredMode_))upper=ssbHighCut_->value()*1.1;
         else if(configuredMode_==DemodMode::CW)upper=std::max(1500,cwPitch_->value()+cwBandwidth_->value());
         const auto state=worker_->streamStatus();
-        demodFft->setFrame(state.active && state.demodRequested && state.demod.active && state.demod.mode==configuredMode_ && state.demod.error.empty()?worker_->demodSpectrumFrame():nullptr,upper);
+        const auto frame=state.active && state.demodRequested && state.demod.active && state.demod.mode==configuredMode_ && state.demod.error.empty()?worker_->demodSpectrumFrame():nullptr;
+        if(demodFftToggle->isChecked()) {demodFft->setAfFilter(filter,!isFm(configuredMode_));demodFft->setFrame(frame,upper);}
+        if(demodWindowAction->isChecked()) {
+            const int windowLimit=demodWindowLimit->currentData().toInt();
+            demodWindowPlot->setAfFilter(filter,!isFm(configuredMode_));demodWindowPlot->setFrame(frame,windowLimit>0?windowLimit:afRate/2.0);
+        }
     });
     demodFftTimer->start(100);
     const auto updateFft=[this,fftSize,fftWindow] {
@@ -1424,20 +1502,23 @@ void MainWindow::loadAfFilterSettings() {
     afFilterMode_->setText(tr("Mode: %1").arg(modeName));
     const int defaultLow=configuredMode_==DemodMode::NBFM?300:50;
     const int defaultHigh=isFm(configuredMode_)?15000:configuredMode_==DemodMode::AM || configuredMode_==DemodMode::ECSS?4500:3000;
-    const QSignalBlocker a(afFilterEnabled_),b(afFilterLow_),c(afFilterHigh_);
+    const QSignalBlocker a(afFilterEnabled_),b(afFilterLow_),c(afFilterHigh_),d(afFilterType_);
     const int low=std::clamp(settings.value(key+QStringLiteral("low"),defaultLow).toInt(),20,19000);
     const int high=std::clamp(settings.value(key+QStringLiteral("high"),defaultHigh).toInt(),low+1,20000);
     afFilterLow_->setValue(low);afFilterHigh_->setMinimum(low+1);afFilterHigh_->setValue(high);
     {const QSignalBlocker lowBlock(afFilterLowSlider_),highBlock(afFilterHighSlider_);
      afFilterLowSlider_->setValue(afSliderPosition(low,20,19000));afFilterHighSlider_->setValue(afSliderPosition(high,21,20000));}
     afFilterEnabled_->setChecked(settings.value(key+QStringLiteral("enabled"),false).toBool());
-    if(worker_)worker_->setAfFilter({afFilterEnabled_->isChecked(),low,high});
+    const int type=afFilterType_->findData(settings.value(key+QStringLiteral("type"),static_cast<int>(AfFilterType::Butterworth2)).toInt());
+    afFilterType_->setCurrentIndex(type>=0?type:0);
+    if(worker_)worker_->setAfFilter({afFilterEnabled_->isChecked(),low,high,static_cast<AfFilterType>(afFilterType_->currentData().toInt())});
 }
 void MainWindow::saveAfFilterSettings() {
     const auto key=QStringLiteral("afFilter/%1/").arg(static_cast<int>(configuredMode_));QSettings settings;
     settings.setValue(key+QStringLiteral("enabled"),afFilterEnabled_->isChecked());
     settings.setValue(key+QStringLiteral("low"),afFilterLow_->value());settings.setValue(key+QStringLiteral("high"),afFilterHigh_->value());
-    if(worker_)worker_->setAfFilter({afFilterEnabled_->isChecked(),afFilterLow_->value(),afFilterHigh_->value()});
+    settings.setValue(key+QStringLiteral("type"),afFilterType_->currentData());
+    if(worker_)worker_->setAfFilter({afFilterEnabled_->isChecked(),afFilterLow_->value(),afFilterHigh_->value(),static_cast<AfFilterType>(afFilterType_->currentData().toInt())});
 }
 void MainWindow::refreshAudioSinks() {
     QSettings settings;

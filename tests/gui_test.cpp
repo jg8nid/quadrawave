@@ -37,6 +37,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QInputDialog>
 #include <QContextMenuEvent>
 #include <QTranslator>
@@ -176,13 +177,17 @@ private slots:
         qw::MainWindow window;window.show();
         auto* action=window.findChild<QAction*>("deviceSettingsAction");
         auto* dock=window.findChild<QDockWidget*>("deviceSettingsDock");
-        QVERIFY(action&&dock);QVERIFY(!action->isCheckable());QVERIFY(action->icon().isNull());
+        QVERIFY(action&&dock);QVERIFY(action->isCheckable());QVERIFY(action->icon().isNull());
         QCOMPARE(action->shortcut(),QKeySequence(QStringLiteral("Ctrl+D")));QVERIFY(!dock->isVisible());
-        action->trigger();QTRY_VERIFY(dock->isVisible());
-        action->trigger();QVERIFY(dock->isVisible());
-        dock->close();QVERIFY(!dock->isVisible());
+        action->trigger();QTRY_VERIFY(dock->isVisible());QVERIFY(action->isChecked());
+        action->trigger();QTRY_VERIFY(!dock->isVisible());QVERIFY(!action->isChecked());
+        action->trigger();QTRY_VERIFY(dock->isVisible());dock->showMinimized();QTRY_VERIFY(dock->isMinimized());
+        action->trigger();QTRY_VERIFY(!dock->isMinimized());QVERIFY(dock->isVisible());QVERIFY(action->isChecked());
+        dock->showMinimized();QTRY_VERIFY(dock->isMinimized());dock->close();QVERIFY(!dock->isVisible());QVERIFY(!action->isChecked());
         window.activateWindow();QApplication::setActiveWindow(&window);
         QTest::keyClick(&window,Qt::Key_D,Qt::ControlModifier);QTRY_VERIFY(dock->isVisible());
+        dock->activateWindow();QApplication::setActiveWindow(dock);
+        QTest::keyClick(dock,Qt::Key_D,Qt::ControlModifier);QTRY_VERIFY(!dock->isVisible());
     }
     void diagnosticsWindow() {
         qw::MainWindow window;window.resize(1280,960);window.show();
@@ -220,6 +225,65 @@ private slots:
         toggle->click();QVERIFY(!panel->isVisible());QVERIFY(stop->isEnabled());
         toggle->click();QTRY_VERIFY_WITH_TIMEOUT(graph->property("spectrumReady").toBool(),10000);
         stop->click();QTRY_VERIFY(start->isEnabled());QTRY_VERIFY(!graph->property("spectrumReady").toBool());
+    }
+    void demodSpectrumWindow() {
+        QSettings settings;settings.setValue(QStringLiteral("demodFft/visible"),false);
+        settings.setValue(QStringLiteral("audio/sink"),QStringLiteral("null"));
+        qw::MainWindow window;window.show();
+        auto* action=window.findChild<QAction*>("demodSpectrumWindowAction");
+        auto* dialog=window.findChild<QDialog*>("demodSpectrumWindow");
+        auto* wide=window.findChild<QWidget*>("demodFftWindowPlot");auto* pane=window.findChild<QWidget*>("demodFftPlot");
+        auto* toggle=window.findChild<QToolButton*>("demodFftToggle");auto* panel=window.findChild<QWidget*>("demodFftPanel");
+        auto* dc=window.findChild<QCheckBox*>("demodFftDc");auto* wideDc=window.findChild<QCheckBox*>("demodFftWindowDc");
+        auto* limit=window.findChild<QComboBox*>("demodFftWindowLimit");
+        QVERIFY(action&&dialog&&wide&&pane&&toggle&&panel&&dc&&wideDc&&limit);
+        QCOMPARE(limit->currentData().toInt(),0);
+        QVERIFY(action->isCheckable());QCOMPARE(action->shortcut(),QKeySequence(QStringLiteral("Ctrl+F")));
+        QVERIFY(!dialog->isVisible() && !panel->isVisible());action->trigger();QTRY_VERIFY(dialog->isVisible());QVERIFY(!panel->isVisible());
+        QTRY_COMPARE(wide->property("displayMaxHz").toDouble(),qw::afRate/2.0);
+        const int cursorX=42+(wide->width()-50)/2;
+        const auto moveCursor=[wide](const QPoint& point) {
+            QMouseEvent event(QEvent::MouseMove,QPointF(point),QPointF(wide->mapToGlobal(point)),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(wide,&event);
+        };
+        moveCursor(QPoint(cursorX,wide->height()/2));
+        const double ratio=static_cast<double>(cursorX-42)/(wide->width()-50);
+        QTRY_VERIFY(wide->property("cursorFrequencyHz").isValid());
+        QVERIFY(std::abs(wide->property("cursorFrequencyHz").toDouble()-ratio*qw::afRate/2.0)<0.01);
+        limit->setCurrentIndex(limit->findData(3000));
+        QTRY_VERIFY(std::abs(wide->property("cursorFrequencyHz").toDouble()-ratio*3000)<0.01);
+        moveCursor(QPoint(5,5));QTRY_VERIFY(!wide->property("cursorFrequencyHz").isValid());
+        moveCursor(QPoint(cursorX,wide->height()/2));QTRY_VERIFY(wide->property("cursorFrequencyHz").isValid());
+        QEvent leave(QEvent::Leave);QApplication::sendEvent(wide,&leave);QVERIFY(!wide->property("cursorFrequencyHz").isValid());
+        limit->setCurrentIndex(limit->findData(0));QTRY_COMPARE(wide->property("displayMaxHz").toDouble(),qw::afRate/2.0);
+        wideDc->setChecked(true);QVERIFY(dc->isChecked());dc->setChecked(false);QVERIFY(!wideDc->isChecked());
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* attach=window.findChild<QPushButton*>("openButton");
+        auto* start=window.findChild<QPushButton*>("startDemodButton");auto* stop=window.findChild<QPushButton*>("stopDemodButton");
+        auto* cw=window.findChild<QPushButton*>("modeCw");QVERIFY(scan&&attach&&start&&stop&&cw);
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(attach->isEnabled());attach->click();
+        QTRY_VERIFY(start->isEnabled());cw->click();start->click();QTRY_VERIFY(stop->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(wide->property("spectrumReady").toBool(),10000);
+        QCOMPARE(wide->property("displayMaxHz").toDouble(),qw::afRate/2.0);
+        QVERIFY(wide->property("fftAvailableHz").toDouble()>0);
+        QVERIFY(wide->property("fftAvailableHz").toDouble()<wide->property("displayMaxHz").toDouble());
+        moveCursor(QPoint(42+3*(wide->width()-50)/4,wide->height()/2));
+        QTRY_VERIFY(wide->property("cursorFrequencyHz").toDouble()>wide->property("fftAvailableHz").toDouble());
+        for(int hz:{3000,6000,12000}) {
+            const int index=limit->findData(hz);QVERIFY(index>=0);limit->setCurrentIndex(index);
+            QTRY_COMPARE(wide->property("displayMaxHz").toDouble(),static_cast<double>(hz));
+            QCOMPARE(settings.value(QStringLiteral("demodFftWindow/maxHz")).toInt(),hz);
+        }
+        limit->setCurrentIndex(limit->findData(0));QTRY_COMPARE(wide->property("displayMaxHz").toDouble(),qw::afRate/2.0);
+        toggle->click();QTRY_VERIFY(panel->isVisible());QTRY_VERIFY_WITH_TIMEOUT(pane->property("spectrumReady").toBool(),10000);
+        const double paneMax=pane->property("displayMaxHz").toDouble();
+        limit->setCurrentIndex(limit->findData(3000));QTRY_COMPARE(wide->property("displayMaxHz").toDouble(),3000.0);
+        QCOMPARE(pane->property("displayMaxHz").toDouble(),paneMax);
+        toggle->click();QVERIFY(!panel->isVisible());QVERIFY(dialog->isVisible());
+        stop->click();QTRY_VERIFY(start->isEnabled());QTRY_VERIFY(!wide->property("spectrumReady").toBool());
+        dialog->close();QTRY_VERIFY(!action->isChecked());QVERIFY(!panel->isVisible());
+        action->trigger();QTRY_VERIFY(dialog->isVisible());action->trigger();QTRY_VERIFY(!dialog->isVisible());
+        qw::MainWindow restored;auto* restoredLimit=restored.findChild<QComboBox*>("demodFftWindowLimit");
+        QVERIFY(restoredLimit);QCOMPARE(restoredLimit->currentData().toInt(),3000);
     }
     void demodFftLevelControls() {
         QSettings().setValue(QStringLiteral("demodFft/visible"),true);
@@ -318,37 +382,67 @@ private slots:
         qw::MainWindow window;window.show();
         auto* graph=window.findChild<QWidget*>("demodFftPlot");auto* enabled=window.findChild<QCheckBox*>("afFilterEnabled");
         auto* low=window.findChild<QSpinBox*>("afFilterLow");auto* high=window.findChild<QSpinBox*>("afFilterHigh");
+        auto* type=window.findChild<QComboBox*>("afFilterType");
         auto* am=window.findChild<QPushButton*>("modeAm");auto* nfm=window.findChild<QPushButton*>("modeNfm");auto* wfm=window.findChild<QPushButton*>("modeWfm");
-        QVERIFY(graph&&enabled&&low&&high&&am&&nfm&&wfm);
+        auto* windowAction=window.findChild<QAction*>("demodSpectrumWindowAction");
+        auto* windowGraph=window.findChild<QWidget*>("demodFftWindowPlot");
+        QVERIFY(graph&&enabled&&low&&high&&type&&am&&nfm&&wfm&&windowAction&&windowGraph);
+        windowAction->trigger();
         QTRY_VERIFY(!graph->property("afFilterOverlayVisible").toBool());
         enabled->setChecked(true);low->setValue(100);high->setValue(3000);
         QTRY_VERIFY(graph->property("afFilterOverlayVisible").toBool());
+        QTRY_VERIFY(windowGraph->property("afFilterOverlayVisible").toBool());
         QTRY_COMPARE(graph->property("afFilterOverlayLow").toInt(),100);
         QTRY_COMPARE(graph->property("afFilterOverlayHigh").toInt(),3000);
+        type->setCurrentIndex(type->findData(static_cast<int>(qw::AfFilterType::InverseChebyshev8)));
+        QTRY_COMPARE(graph->property("afFilterOverlayType").toInt(),static_cast<int>(qw::AfFilterType::InverseChebyshev8));
+        QTRY_COMPARE(windowGraph->property("afFilterOverlayType").toInt(),static_cast<int>(qw::AfFilterType::InverseChebyshev8));
         nfm->click();enabled->setChecked(true);QTRY_VERIFY(graph->property("afFilterOverlayVisible").toBool());
         wfm->click();enabled->setChecked(true);QTRY_VERIFY(!graph->property("afFilterOverlayVisible").toBool());
+        QTRY_VERIFY(!windowGraph->property("afFilterOverlayVisible").toBool());
         am->click();QTRY_VERIFY(graph->property("afFilterOverlayVisible").toBool());
+        QTRY_VERIFY(windowGraph->property("afFilterOverlayVisible").toBool());
         enabled->setChecked(false);QTRY_VERIFY(!graph->property("afFilterOverlayVisible").toBool());
+        QTRY_VERIFY(!windowGraph->property("afFilterOverlayVisible").toBool());
+    }
+    void afFilterWindowShortcut() {
+        qw::MainWindow window;window.show();
+        auto* action=window.findChild<QAction*>("afFilterAction");auto* dialog=window.findChild<QDialog*>("afFilterDialog");
+        auto* low=window.findChild<QSpinBox*>("afFilterLow");QVERIFY(action&&dialog&&low);
+        window.activateWindow();QApplication::setActiveWindow(&window);
+        QTest::keyClick(&window,Qt::Key_L,Qt::ControlModifier);QTRY_VERIFY(dialog->isVisible());QVERIFY(action->isChecked());
+        auto* edit=low->findChild<QLineEdit*>();QVERIFY(edit);dialog->activateWindow();QApplication::setActiveWindow(dialog);edit->setFocus();
+        QTest::keyClick(edit,Qt::Key_A,Qt::ControlModifier);QVERIFY(edit->hasSelectedText());
+        QTest::keyClick(edit,Qt::Key_L,Qt::ControlModifier);QTRY_VERIFY(!dialog->isVisible());QVERIFY(!action->isChecked());
     }
     void afFilterSettings() {
         {
             qw::MainWindow window;auto* action=window.findChild<QAction*>("afFilterAction");auto* dialog=window.findChild<QDialog*>("afFilterDialog");
             auto* enabled=window.findChild<QCheckBox*>("afFilterEnabled");auto* low=window.findChild<QSpinBox*>("afFilterLow");auto* high=window.findChild<QSpinBox*>("afFilterHigh");
+            auto* type=window.findChild<QComboBox*>("afFilterType");
             auto* lowSlider=window.findChild<QSlider*>("afFilterLowSlider");auto* highSlider=window.findChild<QSlider*>("afFilterHighSlider");
             auto* wfm=window.findChild<QPushButton*>("modeWfm");auto* am=window.findChild<QPushButton*>("modeAm");auto* cw=window.findChild<QPushButton*>("modeCw");
-            auto* agc=window.findChild<QComboBox*>("dspAgc");QVERIFY(action&&dialog&&enabled&&low&&high&&lowSlider&&highSlider&&wfm&&am&&cw&&agc);
+            auto* agc=window.findChild<QComboBox*>("dspAgc");QVERIFY(action&&dialog&&enabled&&low&&high&&type&&lowSlider&&highSlider&&wfm&&am&&cw&&agc);
             QVERIFY(!enabled->isChecked());QCOMPARE(low->value(),50);QCOMPARE(high->value(),4500);
-            action->trigger();QVERIFY(dialog->isVisible());enabled->setChecked(true);
+            QCOMPARE(type->currentData().toInt(),static_cast<int>(qw::AfFilterType::Butterworth2));
+            QCOMPARE(action->shortcut(),QKeySequence(QStringLiteral("Ctrl+L")));QVERIFY(action->isCheckable());
+            action->trigger();QVERIFY(dialog->isVisible());QVERIFY(action->isChecked());enabled->setChecked(true);
+            action->trigger();QVERIFY(!dialog->isVisible());QVERIFY(!action->isChecked());QVERIFY(enabled->isChecked());
+            action->trigger();QVERIFY(dialog->isVisible());dialog->showMinimized();QTRY_VERIFY(dialog->isMinimized());
+            action->trigger();QTRY_VERIFY(!dialog->isMinimized());QVERIFY(dialog->isVisible());QVERIFY(action->isChecked());
+            dialog->close();QVERIFY(!action->isChecked());action->trigger();QVERIFY(dialog->isVisible());
+            type->setCurrentIndex(type->findData(static_cast<int>(qw::AfFilterType::InverseChebyshev8)));
             lowSlider->setValue(500);QVERIFY(low->value()>50);highSlider->setValue(0);QCOMPARE(high->value(),low->value()+1);
             low->setValue(100);high->setValue(4000);const int lowPosition=lowSlider->value(),highPosition=highSlider->value();
-            wfm->click();QVERIFY(!enabled->isChecked());QCOMPARE(high->value(),15000);
-            am->click();QVERIFY(enabled->isChecked());QCOMPARE(low->value(),100);QCOMPARE(high->value(),4000);
+            wfm->click();QVERIFY(!enabled->isChecked());QCOMPARE(high->value(),15000);QCOMPARE(type->currentData().toInt(),static_cast<int>(qw::AfFilterType::Butterworth2));
+            am->click();QVERIFY(enabled->isChecked());QCOMPARE(low->value(),100);QCOMPARE(high->value(),4000);QCOMPARE(type->currentData().toInt(),static_cast<int>(qw::AfFilterType::InverseChebyshev8));
             QCOMPARE(lowSlider->value(),lowPosition);QCOMPARE(highSlider->value(),highPosition);
             cw->click();QCOMPARE(agc->currentData().toInt(),static_cast<int>(qw::DspAgcMode::Fast));
         }
         QSettings().setValue(QStringLiteral("demod/mode"),static_cast<int>(qw::DemodMode::AM));
         qw::MainWindow restored;QVERIFY(restored.findChild<QCheckBox*>("afFilterEnabled")->isChecked());
         QCOMPARE(restored.findChild<QSpinBox*>("afFilterLow")->value(),100);QCOMPARE(restored.findChild<QSpinBox*>("afFilterHigh")->value(),4000);
+        QCOMPARE(restored.findChild<QComboBox*>("afFilterType")->currentData().toInt(),static_cast<int>(qw::AfFilterType::InverseChebyshev8));
     }
     void defaultDemodFilters() {
         {
@@ -537,11 +631,16 @@ private slots:
         QVERIFY(!bookmarkWindow->isVisible());QVERIFY(!bookmarkWindow->isModal());
         QVERIFY(!window.findChild<QPushButton*>("showBookmarkButton"));
         auto* show=window.findChild<QAction*>("showBookmarkList");QVERIFY(show);
+        QVERIFY(show->isCheckable());
         QCOMPARE(show->shortcut(),QKeySequence(QStringLiteral("Ctrl+B")));
         window.activateWindow();QApplication::setActiveWindow(&window);
         QTest::keyClick(&window,Qt::Key_B,Qt::ControlModifier);
-        QTRY_VERIFY(bookmarkWindow->isVisible());QVERIFY(window.isEnabled());
-        bookmarkWindow->close();QVERIFY(!bookmarkWindow->isVisible());
+        QTRY_VERIFY(bookmarkWindow->isVisible());QVERIFY(show->isChecked());QVERIFY(window.isEnabled());
+        bookmarkWindow->activateWindow();QApplication::setActiveWindow(bookmarkWindow);
+        QTest::keyClick(bookmarkWindow,Qt::Key_B,Qt::ControlModifier);QTRY_VERIFY(!bookmarkWindow->isVisible());QVERIFY(!show->isChecked());
+        show->trigger();QTRY_VERIFY(bookmarkWindow->isVisible());bookmarkWindow->showMinimized();QTRY_VERIFY(bookmarkWindow->isMinimized());
+        show->trigger();QTRY_VERIFY(!bookmarkWindow->isMinimized());QVERIFY(bookmarkWindow->isVisible());QVERIFY(show->isChecked());
+        bookmarkWindow->close();QVERIFY(!bookmarkWindow->isVisible());QVERIFY(!show->isChecked());
         window.findChild<QAction*>("showBookmarkList")->trigger();QTRY_VERIFY(bookmarkWindow->isVisible());
         QCoreApplication::processEvents();
         QCOMPARE(list->headerItem()->text(1),QStringLiteral("Hz"));

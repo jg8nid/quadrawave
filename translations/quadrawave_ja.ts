@@ -1486,6 +1486,18 @@ Timeouts: %10 · Zero reads: %11</source>
         <translation>診断情報…</translation>
     </message>
     <message>
+        <source>Maximum frequency:</source>
+        <translation>上限周波数:</translation>
+    </message>
+    <message>
+        <source>AF Nyquist (%1 kHz)</source>
+        <translation>AFナイキスト周波数（%1 kHz）</translation>
+    </message>
+    <message>
+        <source>Bookmark list</source>
+        <translation>ブックマーク一覧</translation>
+    </message>
+    <message>
         <source>Demodulated signal spectrum</source>
         <translation>復調信号スペクトル</translation>
     </message>
@@ -1500,6 +1512,22 @@ Timeouts: %10 · Zero reads: %11</source>
     <message>
         <source>SigMF (IQ) recording</source>
         <translation>SigMF（IQ）記録</translation>
+    </message>
+    <message>
+        <source>Filter type</source>
+        <translation>フィルタの種類</translation>
+    </message>
+    <message>
+        <source>Butterworth (2nd order)</source>
+        <translation>バターワース（２次）</translation>
+    </message>
+    <message>
+        <source>Inverse Chebyshev (8th order)</source>
+        <translation>逆チェビシェフ（８次）</translation>
+    </message>
+    <message>
+        <source>Each cutoff is the -3 dB point of its individual filter. The inverse Chebyshev stopband attenuation is 60 dB.</source>
+        <translation>各カットオフ周波数は、それぞれのフィルタ単体での−3 dB点です。逆チェビシェフの阻止帯域減衰量は60 dBです。</translation>
     </message>
     <message>
         <source>AF filter settings</source>
@@ -2048,6 +2076,10 @@ Step: %4 Hz · Origin: %5 Hz</source>
 </context>
 <context>
     <name>DemodSpectrum</name>
+    <message>
+        <source>No FFT data</source>
+        <translation>FFTデータなし</translation>
+    </message>
     <message>
         <source>No demodulated signal</source>
         <translation>復調信号なし</translation>

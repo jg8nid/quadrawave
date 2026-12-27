@@ -1767,6 +1767,18 @@ Zeitüberschreitungen: %10 · Leere Lesevorgänge: %11</translation>
         <translation>Diagnose…</translation>
     </message>
     <message>
+        <source>Maximum frequency:</source>
+        <translation>Höchstfrequenz:</translation>
+    </message>
+    <message>
+        <source>AF Nyquist (%1 kHz)</source>
+        <translation>AF-Nyquistfrequenz (%1 kHz)</translation>
+    </message>
+    <message>
+        <source>Bookmark list</source>
+        <translation>Lesezeichenliste</translation>
+    </message>
+    <message>
         <source>Demodulated signal spectrum</source>
         <translation>Demoduliertes Signalspektrum</translation>
     </message>
@@ -1781,6 +1793,22 @@ Zeitüberschreitungen: %10 · Leere Lesevorgänge: %11</translation>
     <message>
         <source>SigMF (IQ) recording</source>
         <translation>SigMF-(IQ)-Aufnahme</translation>
+    </message>
+    <message>
+        <source>Filter type</source>
+        <translation>Filtertyp</translation>
+    </message>
+    <message>
+        <source>Butterworth (2nd order)</source>
+        <translation>Butterworth (2. Ordnung)</translation>
+    </message>
+    <message>
+        <source>Inverse Chebyshev (8th order)</source>
+        <translation>Inverser Tschebyscheff (8. Ordnung)</translation>
+    </message>
+    <message>
+        <source>Each cutoff is the -3 dB point of its individual filter. The inverse Chebyshev stopband attenuation is 60 dB.</source>
+        <translation>Jede Grenzfrequenz ist der −3-dB-Punkt des jeweiligen Einzelfilters. Die Sperrbanddämpfung des inversen Tschebyscheff-Filters beträgt 60 dB.</translation>
     </message>
     <message>
         <source>AF filter settings</source>
@@ -2345,6 +2373,10 @@ Schrittweite: %4 Hz · Ursprung: %5 Hz</translation>
 </context>
 <context>
     <name>DemodSpectrum</name>
+    <message>
+        <source>No FFT data</source>
+        <translation>Keine FFT-Daten</translation>
+    </message>
     <message>
         <source>No demodulated signal</source>
         <translation>Kein demoduliertes Signal</translation>

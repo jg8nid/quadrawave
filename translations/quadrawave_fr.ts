@@ -1767,6 +1767,18 @@ Expirations : %10 · Lectures vides : %11</translation>
         <translation>Diagnostic…</translation>
     </message>
     <message>
+        <source>Maximum frequency:</source>
+        <translation>Fréquence maximale :</translation>
+    </message>
+    <message>
+        <source>AF Nyquist (%1 kHz)</source>
+        <translation>Fréquence de Nyquist AF (%1 kHz)</translation>
+    </message>
+    <message>
+        <source>Bookmark list</source>
+        <translation>Liste des favoris</translation>
+    </message>
+    <message>
         <source>Demodulated signal spectrum</source>
         <translation>Spectre du signal démodulé</translation>
     </message>
@@ -1781,6 +1793,22 @@ Expirations : %10 · Lectures vides : %11</translation>
     <message>
         <source>SigMF (IQ) recording</source>
         <translation>Enregistrement SigMF (IQ)</translation>
+    </message>
+    <message>
+        <source>Filter type</source>
+        <translation>Type de filtre</translation>
+    </message>
+    <message>
+        <source>Butterworth (2nd order)</source>
+        <translation>Butterworth (ordre 2)</translation>
+    </message>
+    <message>
+        <source>Inverse Chebyshev (8th order)</source>
+        <translation>Tchebychev inverse (ordre 8)</translation>
+    </message>
+    <message>
+        <source>Each cutoff is the -3 dB point of its individual filter. The inverse Chebyshev stopband attenuation is 60 dB.</source>
+        <translation>Chaque fréquence de coupure correspond au point à −3 dB du filtre individuel. L’atténuation en bande coupée du filtre de Tchebychev inverse est de 60 dB.</translation>
     </message>
     <message>
         <source>AF filter settings</source>
@@ -2345,6 +2373,10 @@ Pas : %4 Hz · Origine : %5 Hz</translation>
 </context>
 <context>
     <name>DemodSpectrum</name>
+    <message>
+        <source>No FFT data</source>
+        <translation>Aucune donnée FFT</translation>
+    </message>
     <message>
         <source>No demodulated signal</source>
         <translation>Aucun signal démodulé</translation>

@@ -36,6 +36,33 @@ int main() {
     check(std::abs(stopbandMeasured-qw::afFilterGainDb({true,100,3000},10000))<0.1,"AF response display disagrees with stopband filtering");
     check(qw::afFilterGainDb({false,100,3000},0)==0,"AF bypass response must be unity");
     check(std::isinf(qw::afFilterGainDb({true,100,3000},0)),"AF high-pass must reject DC");
+    const qw::AfFilterConfig inverse{true,100,3000,qw::AfFilterType::InverseChebyshev8};
+    check(std::abs(qw::afFilterGainDb(inverse,100)+3.0)<0.05,"Inverse Chebyshev low edge is not -3 dB");
+    check(std::abs(qw::afFilterGainDb(inverse,3000)+3.0)<0.05,"Inverse Chebyshev high edge is not -3 dB");
+    check(std::abs(qw::afFilterGainDb(inverse,4000)+34.647)<0.15,"Inverse Chebyshev transition response is incorrect");
+    check(qw::afFilterGainDb(inverse,5000)<-59.9,"Inverse Chebyshev stopband rejection is insufficient");
+    check(qw::afFilterGainDb(inverse,4000)<qw::afFilterGainDb({true,100,3000},4000)-20,"Inverse Chebyshev should be steeper than the current filter");
+    for(const int cutoff:{20,50,100,3000,19000,20000})for(const bool highpass:{false,true}) {
+        qw::AfFilterDesign edge;edge.enabled=true;edge.sectionsPerEdge=4;
+        if(highpass)edge.highpass=qw::inverseChebyshev8(cutoff,true);else edge.lowpass=qw::inverseChebyshev8(cutoff,false);
+        check(std::abs(qw::afFilterDesignGainDb(edge,cutoff)+3.0)<0.03,"Inverse Chebyshev edge is inaccurate");
+        for(const auto& section:(highpass?edge.highpass:edge.lowpass)) {
+            const auto root=std::sqrt(std::complex<double>(section.a1*section.a1-4*section.a2,0));
+            check(std::abs((-section.a1+root)/2.0)<1 && std::abs((-section.a1-root)/2.0)<1,"Inverse Chebyshev pole is unstable");
+        }
+    }
+    qw::AfFilter inverseFilter;std::vector<float> transitionTone(48000);
+    for(std::size_t i=0;i<transitionTone.size();++i)transitionTone[i]=static_cast<float>(std::sin(2*std::numbers::pi*4000*static_cast<double>(i)/48000));
+    const auto transitionOutput=inverseFilter.process(transitionTone,1,inverse);double transitionPower=0;
+    for(std::size_t i=4000;i<transitionOutput.size();++i)transitionPower+=transitionOutput[i]*transitionOutput[i];
+    check(std::abs(10*std::log10(transitionPower/22000.0)-qw::afFilterGainDb(inverse,4000))<0.15,"Inverse Chebyshev display and output disagree");
+    for(const auto [low,high]:{std::pair{20,21},std::pair{20,20000},std::pair{18999,19000}}) {
+        const qw::AfFilterConfig extreme{true,low,high,qw::AfFilterType::InverseChebyshev8};
+        qw::AfFilter stable;const auto out=stable.process(transitionTone,1,extreme);
+        for(float sample:out)check(std::isfinite(sample) && std::abs(sample)<10,"Inverse Chebyshev became unstable at an extreme setting");
+    }
+    qw::AfFilter inverseStereo;const auto stereoOutput=inverseStereo.process(stereo,2,inverse);
+    for(std::size_t i=1;i<stereoOutput.size();i+=2)check(stereoOutput[i]==0,"Inverse Chebyshev leaked between stereo channels");
     auto bypass=filter.process(stereo,2,{false,100,3000});check(std::abs(bypass[bypass.size()-2]-stereo[stereo.size()-2])<1e-6,"AF bypass failed");
     output.setSink("mock");for(int i=0;i<100&&opened.load()==0;++i)std::this_thread::sleep_for(std::chrono::milliseconds(5));
     check(opened.load()>0,"AF sink did not open");output.setSink(qw::nullSink);

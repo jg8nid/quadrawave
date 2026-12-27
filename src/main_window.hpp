@@ -134,6 +134,7 @@ private:
     QComboBox* audioSink_ = nullptr;
     QLabel* afFilterMode_=nullptr;
     QCheckBox* afFilterEnabled_=nullptr;
+    QComboBox* afFilterType_=nullptr;
     QSpinBox *afFilterLow_=nullptr,*afFilterHigh_=nullptr;
     QSlider *afFilterLowSlider_=nullptr,*afFilterHighSlider_=nullptr;
     QComboBox* amBandwidth_ = nullptr;

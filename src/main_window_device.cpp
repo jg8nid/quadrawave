@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "main_window.hpp"
+#include "window_visibility_toggle.hpp"
 #include <QAction>
 #include <QComboBox>
 #include <QDockWidget>
@@ -39,14 +40,9 @@ void MainWindow::setupDeviceSettings(QMenu* file) {
     deviceDock_->setFloating(true);
     deviceDock_->resize(440,650);
     deviceDock_->hide(); // Hiding or closing the dock NEVER closes the receiver.
-    auto* settingsAction = new QAction(tr("Device settings…"),this);
+    auto* settingsAction = new QAction(tr("Device settings"),this);
     settingsAction->setObjectName(QStringLiteral("deviceSettingsAction"));
-    settingsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+D")));
-    connect(settingsAction,&QAction::triggered,this,[this] {
-        if(deviceDock_->isMinimized()) deviceDock_->showNormal();
-        else deviceDock_->show();
-        deviceDock_->raise();deviceDock_->activateWindow();
-    });
+    new WindowVisibilityToggle(settingsAction,deviceDock_,QKeySequence(QStringLiteral("Ctrl+D")));
     file->insertAction(file->actions().first(),settingsAction);
     autoStartDemod_=new QAction(tr("Automatically start demodulation when receiver is attached"),this);
     autoStartDemod_->setObjectName(QStringLiteral("autoStartDemodAction"));
