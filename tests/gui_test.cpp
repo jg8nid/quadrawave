@@ -5,6 +5,7 @@
 #include "bookmarks.hpp"
 #include "band_plan.hpp"
 #include "button_text_layout.hpp"
+#include "adaptive_flow_layout.hpp"
 #include "demod_bandwidth.hpp"
 #include "data_transfer.hpp"
 #include "ui_language.hpp"
@@ -16,6 +17,7 @@
 #include "spectrum_widget.hpp"
 #include "waterfall_widget.hpp"
 #include <QAction>
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
 #include <QCryptographicHash>
@@ -25,6 +27,7 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QPushButton>
+#include <QPointer>
 #include <QToolButton>
 #include <QSettings>
 #include <QSignalSpy>
@@ -33,6 +36,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSplitter>
+#include <QStyleOptionComboBox>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -173,6 +177,44 @@ private slots:
         QCOMPARE(apply->text(),QStringLiteral("Clear frequency offset"));
         for(const auto* name:{"exportSettings","exportBookmarks","exportBands","importSettings","importBookmarks","importBands"})QVERIFY(window.findChild<QAction*>(name));
     }
+    void sidebandButtonsAndBandwidth() {
+        QSettings().setValue(QStringLiteral("audio/sink"),QStringLiteral("null"));
+        qw::MainWindow window;window.resize(1280,960);window.show();
+        auto* ecss=window.findChild<QPushButton*>("modeEcss");auto* ssb=window.findChild<QPushButton*>("modeSsb");auto* cw=window.findChild<QPushButton*>("modeCw");
+        auto* dsb=window.findChild<QPushButton*>("ecssDSBButton");auto* ecssUsb=window.findChild<QPushButton*>("ecssUSBButton");auto* ecssLsb=window.findChild<QPushButton*>("ecssLSBButton");
+        auto* usb=window.findChild<QPushButton*>("ssbUsbButton");auto* lsb=window.findChild<QPushButton*>("ssbLsbButton");
+        auto* side=window.findChild<QComboBox*>("ecssSideband");auto* variant=window.findChild<QComboBox*>("ssbVariant");
+        auto* low=window.findChild<QSpinBox*>("ssbLowCut");auto* high=window.findChild<QSpinBox*>("ssbHighCut");auto* cwWidth=window.findChild<QSpinBox*>("cwBandwidth");
+        auto* timer=window.findChild<QTimer*>("demodBandwidthApplyTimer");auto* spectrum=window.findChild<qw::SpectrumWidget*>("spectrumWidget");
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* attach=window.findChild<QPushButton*>("openButton");auto* start=window.findChild<QPushButton*>("startDemodButton");auto* stop=window.findChild<QPushButton*>("stopDemodButton");
+        auto* status=window.findChild<QLabel*>("demodStatus");
+        QVERIFY(ecss&&ssb&&cw&&dsb&&ecssUsb&&ecssLsb&&usb&&lsb&&side&&variant&&low&&high&&cwWidth&&timer&&spectrum&&scan&&attach&&start&&stop&&status);
+        QVERIFY(!side->isVisible()&&!variant->isVisible());
+        ecss->click();QVERIFY(dsb->isVisible()&&ecssUsb->isVisible()&&ecssLsb->isVisible());QVERIFY(dsb->isChecked());
+        ecssLsb->click();QVERIFY(ecssLsb->isChecked());QCOMPARE(side->currentData().toInt(),static_cast<int>(qw::EcssSideband::Lower));
+        side->setCurrentIndex(side->findData(static_cast<int>(qw::EcssSideband::Upper)));QVERIFY(ecssUsb->isChecked());
+        ssb->click();QVERIFY(usb->isVisible()&&lsb->isVisible());QVERIFY(usb->isChecked());
+        lsb->click();QVERIFY(lsb->isChecked());QCOMPARE(variant->currentData().toInt(),static_cast<int>(qw::DemodMode::LSB));
+        usb->click();QVERIFY(usb->isChecked());
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(attach->isEnabled());attach->click();QTRY_VERIFY(start->isEnabled());
+        start->click();QTRY_VERIFY(stop->isEnabled());QTRY_VERIFY(status->text().startsWith(QStringLiteral("USB ·")));
+        high->setValue(3200);QVERIFY(timer->isActive());timer->stop();QVERIFY(QMetaObject::invokeMethod(timer,"timeout",Qt::DirectConnection));
+        QVERIFY(high->isEnabled()&&low->isEnabled());low->setValue(200);high->setValue(3500);
+        QTRY_VERIFY_WITH_TIMEOUT(spectrum->receivePassband() && std::abs(spectrum->receivePassband()->second-spectrum->receivePassband()->first-3300)<0.1,10000);
+        QCOMPARE(low->value(),200);QCOMPARE(high->value(),3500);
+        auto* highEdit=high->findChild<QLineEdit*>();QVERIFY(highEdit);window.activateWindow();QApplication::setActiveWindow(&window);highEdit->setFocus();QVERIFY(highEdit->hasFocus());highEdit->selectAll();QTest::keyClicks(highEdit,"3450");
+        QTRY_VERIFY_WITH_TIMEOUT(spectrum->receivePassband() && std::abs(spectrum->receivePassband()->second-spectrum->receivePassband()->first-3250)<0.1,10000);
+        QCOMPARE(high->value(),3450);QVERIFY(highEdit->hasFocus());
+        QTRY_VERIFY(cw->isEnabled());cw->click();QTRY_VERIFY(status->text().startsWith(QStringLiteral("CW ·")));QTRY_VERIFY(stop->isEnabled());
+        cwWidth->setValue(450);QVERIFY(timer->isActive());timer->stop();QVERIFY(QMetaObject::invokeMethod(timer,"timeout",Qt::DirectConnection));
+        QVERIFY(cwWidth->isEnabled());cwWidth->setValue(750);
+        QTRY_VERIFY_WITH_TIMEOUT(spectrum->receivePassband() && std::abs(spectrum->receivePassband()->second-spectrum->receivePassband()->first-750)<0.1,10000);
+        QCOMPARE(cwWidth->value(),750);
+        QTRY_VERIFY(ecss->isEnabled());ecss->click();QTRY_VERIFY(status->text().startsWith(QStringLiteral("ECSS ·")));
+        QTRY_VERIFY(ecssLsb->isEnabled());ecssLsb->click();QTRY_VERIFY(status->text().startsWith(QStringLiteral("ECSS · LSB ·")));
+        QVERIFY(ecssLsb->isChecked());
+        QTRY_VERIFY(stop->isEnabled());stop->click();QTRY_VERIFY(start->isEnabled());
+    }
     void deviceSettingsWindow() {
         qw::MainWindow window;window.show();
         auto* action=window.findChild<QAction*>("deviceSettingsAction");
@@ -205,6 +247,75 @@ private slots:
         QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();
         QTRY_VERIFY(status->text().contains(QStringLiteral("Receiving")));dialog->close();
         QTest::qWait(300);QVERIFY(detach->isEnabled());QVERIFY(status->text().contains(QStringLiteral("Receiving")));
+    }
+    void adaptiveControlRows() {
+        QWidget panel;auto* flow=new qw::AdaptiveFlowLayout(&panel);
+        auto* first=new QPushButton(QStringLiteral("One"),&panel);
+        auto* second=new QPushButton(QStringLiteral("Two"),&panel);
+        auto* third=new QPushButton(QStringLiteral("Three"),&panel);
+        flow->addWidget(first);flow->addWidget(second);flow->addWidget(third);
+        panel.resize(500,200);panel.show();QCoreApplication::processEvents();
+        QCOMPARE(first->y(),third->y());
+        const int wideHeight=flow->heightForWidth(500);
+        second->setText(QStringLiteral("A much longer translated button label"));
+        panel.resize(240,200);QCoreApplication::processEvents();
+        QVERIFY(flow->heightForWidth(240)>wideHeight);
+        QVERIFY(third->y()>first->y());
+        for(auto* button:{first,second,third}) {
+            QVERIFY(button->geometry().right()<panel.width());
+            QVERIFY(button->width()>=button->minimumSizeHint().width());
+        }
+        third->hide();QCoreApplication::processEvents();
+        const int hiddenHeight=flow->heightForWidth(240);
+        third->show();QCoreApplication::processEvents();
+        QVERIFY(flow->heightForWidth(240)>hiddenHeight);
+        panel.resize(700,200);QCoreApplication::processEvents();QCOMPARE(first->y(),third->y());
+
+        qw::MainWindow window;window.resize(1280,960);window.show();
+        auto* start=window.findChild<QPushButton*>("startRecordingButton");
+        auto* stop=window.findChild<QPushButton*>("stopRecordingButton");
+        auto* details=window.findChild<QPushButton*>("iqRecordingDetailsButton");
+        QVERIFY(start&&stop&&details);auto* group=start->parentWidget();
+        QVERIFY(dynamic_cast<qw::AdaptiveFlowLayout*>(group->layout()));
+        start->setText(QStringLiteral("Start a recording with an unusually long translated label"));
+        QTRY_VERIFY_WITH_TIMEOUT(details->y()>start->y(),2000);
+        for(auto* button:{start,stop,details}) {
+            QVERIFY(button->geometry().bottom()<group->height());
+            QVERIFY(button->geometry().right()<group->width());
+        }
+        auto* fftOptions=window.findChild<QFormLayout*>("demodWindowOptions");
+        auto* fftDc=window.findChild<QCheckBox*>("demodFftWindowDc");
+        QVERIFY(fftOptions&&fftDc);
+        fftDc->setText(QStringLiteral("Remove a particularly long translated DC component"));
+        fftOptions->invalidate();
+        QVERIFY(fftOptions->hasHeightForWidth());
+        QVERIFY(fftOptions->heightForWidth(500)>fftOptions->heightForWidth(1100));
+    }
+    void demodFftOptionsFit() {
+        const auto directory=QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations"));
+        for(const auto* language:{"en","ja","de","fr"}) {
+            QSettings().setValue(QStringLiteral("demodFft/visible"),true);
+            QTranslator translator;
+            if(QString::fromLatin1(language)!=QStringLiteral("en")) {
+                QVERIFY2(translator.load(QDir(directory).filePath(QStringLiteral("quadrawave_")+QLatin1String(language)+QStringLiteral(".qm"))),language);
+                QCoreApplication::installTranslator(&translator);
+            }
+            {
+                qw::MainWindow window;window.resize(1280,960);window.show();
+                auto* split=window.findChild<QSplitter*>("receiverSplit");auto* scroll=window.findChild<QScrollArea*>("receiverControls");
+                auto* options=window.findChild<QWidget*>("demodFftOptions");auto* dc=window.findChild<QCheckBox*>("demodFftDc");
+                auto* limit=window.findChild<QComboBox*>("demodFftLimit");auto* wfm=window.findChild<QPushButton*>("modeWfm");auto* am=window.findChild<QPushButton*>("modeAm");
+                QVERIFY(split&&scroll&&options&&dc&&limit&&wfm&&am);split->setSizes({950,300});wfm->click();
+                QTRY_VERIFY_WITH_TIMEOUT(dc->isVisible()&&limit->isVisible(),2000);
+                QTRY_COMPARE_WITH_TIMEOUT(scroll->horizontalScrollBar()->maximum(),0,2000);
+                QTRY_VERIFY_WITH_TIMEOUT(dc->width()>=dc->sizeHint().width() && limit->width()>=limit->minimumSizeHint().width(),2000);
+                QTRY_VERIFY_WITH_TIMEOUT(dc->geometry().bottom()<options->height() && limit->geometry().bottom()<options->height(),2000);
+                window.resize(1600,960);split->setSizes({1100,500});
+                QTRY_VERIFY_WITH_TIMEOUT(std::abs(dc->geometry().center().y()-limit->geometry().center().y())<=1,2000);
+                am->click();QTRY_VERIFY_WITH_TIMEOUT(!limit->isVisible()&&dc->isVisible(),2000);
+            }
+            if(QString::fromLatin1(language)!=QStringLiteral("en"))QCoreApplication::removeTranslator(&translator);
+        }
     }
     void demodFftControls() {
         QSettings settings;settings.setValue(QStringLiteral("demodFft/visible"),false);
@@ -280,10 +391,56 @@ private slots:
         QCOMPARE(pane->property("displayMaxHz").toDouble(),paneMax);
         toggle->click();QVERIFY(!panel->isVisible());QVERIFY(dialog->isVisible());
         stop->click();QTRY_VERIFY(start->isEnabled());QTRY_VERIFY(!wide->property("spectrumReady").toBool());
+        auto* wfm=window.findChild<QPushButton*>("modeWfm");auto* paneLimit=window.findChild<QComboBox*>("demodFftLimit");
+        QVERIFY(wfm&&paneLimit);wfm->click();QTRY_COMPARE(limit->currentData().toInt(),16000);
+        for(int hz:{16000,24000,60000,100000})QVERIFY(limit->findData(hz)>=0);
+        QCOMPARE(limit->count(),4);QCOMPARE(settings.value(QStringLiteral("demodFftWindow/maxHz")).toInt(),3000);
+        start->click();QTRY_VERIFY(stop->isEnabled());QTRY_VERIFY_WITH_TIMEOUT(wide->property("spectrumReady").toBool(),10000);
+        limit->setCurrentIndex(limit->findData(100000));QTRY_COMPARE(wide->property("displayMaxHz").toDouble(),100000.0);
+        QVERIFY(wide->property("fftAvailableHz").toDouble()>=100000.0);
+        QCOMPARE(settings.value(QStringLiteral("demodFftWindow/wfmMaxHz")).toInt(),100000);
+        toggle->click();QTRY_VERIFY(panel->isVisible());paneLimit->setCurrentIndex(paneLimit->findData(60000));
+        QTRY_COMPARE(pane->property("displayMaxHz").toDouble(),60000.0);QCOMPARE(wide->property("displayMaxHz").toDouble(),100000.0);
+        toggle->click();QVERIFY(!panel->isVisible());stop->click();QTRY_VERIFY(start->isEnabled());
+        cw->click();QTRY_COMPARE(limit->currentData().toInt(),3000);wfm->click();QTRY_COMPARE(limit->currentData().toInt(),100000);
+        cw->click();QTRY_COMPARE(limit->currentData().toInt(),3000);
         dialog->close();QTRY_VERIFY(!action->isChecked());QVERIFY(!panel->isVisible());
         action->trigger();QTRY_VERIFY(dialog->isVisible());action->trigger();QTRY_VERIFY(!dialog->isVisible());
         qw::MainWindow restored;auto* restoredLimit=restored.findChild<QComboBox*>("demodFftWindowLimit");
         QVERIFY(restoredLimit);QCOMPARE(restoredLimit->currentData().toInt(),3000);
+    }
+    void demodSpectrumLimitText() {
+        const auto directory=QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations"));
+        for(const auto* language:{"en","ja","de","fr"}) {
+            QTranslator translator;
+            if(QString::fromLatin1(language)!=QStringLiteral("en")) {
+                QVERIFY2(translator.load(QDir(directory).filePath(QStringLiteral("quadrawave_")+QLatin1String(language)+QStringLiteral(".qm"))),language);
+                QCoreApplication::installTranslator(&translator);
+            }
+            {
+                qw::MainWindow window;window.show();
+                auto* action=window.findChild<QAction*>("demodSpectrumWindowAction");auto* limit=window.findChild<QComboBox*>("demodFftWindowLimit");
+                auto* wfm=window.findChild<QPushButton*>("modeWfm");auto* am=window.findChild<QPushButton*>("modeAm");
+                QVERIFY(action&&limit&&wfm&&am);wfm->click();QTRY_VERIFY(limit->findData(100000)>=0);action->trigger();
+                am->click();QTRY_VERIFY(limit->findData(0)>=0);limit->setCurrentIndex(limit->findData(0));
+                const auto textFits=[limit] {
+                    QStyleOptionComboBox option;option.initFrom(limit);option.rect=limit->rect();option.currentText=limit->currentText();
+                    option.editable=limit->isEditable();option.frame=limit->hasFrame();
+                    const auto field=limit->style()->subControlRect(QStyle::CC_ComboBox,&option,QStyle::SC_ComboBoxEditField,limit);
+                    return field.width()>=limit->fontMetrics().horizontalAdvance(limit->currentText());
+                };
+                QTRY_VERIFY_WITH_TIMEOUT(textFits(),2000);
+                limit->showPopup();QTRY_VERIFY(limit->view()->isVisible());
+                int longest=0;for(int i=0;i<limit->count();++i)longest=std::max(longest,limit->fontMetrics().horizontalAdvance(limit->itemText(i)));
+                QTRY_VERIFY_WITH_TIMEOUT(limit->view()->viewport()->width()>=longest,2000);limit->hidePopup();
+                QFont larger=window.font();larger.setPointSizeF(std::max(12.0,larger.pointSizeF()*1.3));window.setFont(larger);
+                QTRY_VERIFY_WITH_TIMEOUT(textFits(),2000);
+                limit->showPopup();QTRY_VERIFY(limit->view()->isVisible());
+                longest=0;for(int i=0;i<limit->count();++i)longest=std::max(longest,limit->fontMetrics().horizontalAdvance(limit->itemText(i)));
+                QTRY_VERIFY_WITH_TIMEOUT(limit->view()->viewport()->width()>=longest,2000);limit->hidePopup();
+            }
+            if(QString::fromLatin1(language)!=QStringLiteral("en"))QCoreApplication::removeTranslator(&translator);
+        }
     }
     void demodFftLevelControls() {
         QSettings().setValue(QStringLiteral("demodFft/visible"),true);
@@ -315,11 +472,17 @@ private slots:
         qw::MainWindow window;window.resize(1280,1050);window.show();
         auto* group=window.findChild<QGroupBox*>("demodGroup");auto* audio=window.findChild<QGroupBox*>("audioGroup");
         auto* graph=window.findChild<QWidget*>("demodFftPlot");QVERIFY(group&&audio&&graph);
+        auto* form=window.findChild<QFormLayout*>("demodForm");auto* mirror=window.findChild<QGroupBox*>("demodWfmSizeMirror");
+        QVERIFY(form&&mirror);auto* mirrorForm=qobject_cast<QFormLayout*>(mirror->layout());QVERIFY(mirrorForm);
+        auto* agc=window.findChild<QComboBox*>("dspAgc");QVERIFY(agc);
+        auto* agcForm=qobject_cast<QFormLayout*>(agc->parentWidget()->layout());QVERIFY(agcForm);
+        auto* agcLabel=qobject_cast<QLabel*>(agcForm->labelForField(agc));QVERIFY(agcLabel);QCOMPARE(agcLabel->text(),QStringLiteral("AGC"));
+        QCOMPARE(form->verticalSpacing(),3);QCOMPARE(mirrorForm->verticalSpacing(),form->verticalSpacing());
         auto* wfm=window.findChild<QPushButton*>("modeWfm");auto* am=window.findChild<QPushButton*>("modeAm");
-        auto* ssb=window.findChild<QPushButton*>("modeSsb");auto* cw=window.findChild<QPushButton*>("modeCw");QVERIFY(wfm&&am&&ssb&&cw);
+        auto* ssb=window.findChild<QPushButton*>("modeSsb");auto* cw=window.findChild<QPushButton*>("modeCw");auto* ecss=window.findChild<QPushButton*>("modeEcss");QVERIFY(wfm&&am&&ssb&&cw&&ecss);
         QCOMPARE(am->width(),ssb->width());QCOMPARE(am->width(),wfm->width());
         wfm->click();QTest::qWait(250);const int y=audio->y();const int groupHeight=group->height();
-        for(auto* button:{am,ssb,cw,wfm}) {button->click();QTest::qWait(150);QCOMPARE(group->height(),groupHeight);QCOMPARE(audio->y(),y);}
+        for(auto* button:{am,ecss,ssb,cw,wfm}) {button->click();QTest::qWait(150);QCOMPARE(group->height(),groupHeight);QCOMPARE(audio->y(),y);QVERIFY(agcLabel->isVisible());QCOMPARE(agcLabel->text(),QStringLiteral("AGC"));}
         const int oldHeight=graph->height();window.resize(1280,1200);QCoreApplication::processEvents();QVERIFY(graph->height()>oldHeight);
     }
     void waterfallHistoryCapacity() {
@@ -978,32 +1141,46 @@ private slots:
             auto* controls=window.findChild<QScrollArea*>("receiverControls");
             auto* small=window.findChild<QAction*>("fontSizeSmall");
             auto* standard=window.findChild<QAction*>("fontSizeStandard");
+            auto* extraSmall=window.findChild<QAction*>("fontSizeExtraSmall");
             auto* frequency=window.findChild<QLineEdit*>("receiveFrequency");
             auto* meter=window.findChild<QWidget*>("sMeter");
-            QVERIFY(split&&controls&&small&&standard&&frequency&&meter);
+            QVERIFY(split&&controls&&small&&standard&&extraSmall&&frequency&&meter);
             const auto normalFont=window.font();const auto frequencyFont=frequency->font();const auto meterFont=meter->font();
             small->trigger();QVERIFY(small->isChecked());QVERIFY(window.font().pointSizeF()<normalFont.pointSizeF());
+            const auto smallFont=window.font();extraSmall->trigger();QVERIFY(extraSmall->isChecked());
+            QVERIFY(window.font().pointSizeF()<smallFont.pointSizeF());QCOMPARE(QSettings().value("view/fontSizeStep").toInt(),2);
             QCOMPARE(frequency->font(),frequencyFont);QCOMPARE(meter->font(),meterFont);
             split->setSizes({1000,300});QCoreApplication::processEvents();
             QVERIFY(controls->width()<=305);QVERIFY(controls->width()>=300);
+            QTRY_COMPARE(controls->horizontalScrollBar()->maximum(),0);
             QCOMPARE(QSettings().value("view/smallFont").toBool(),true);
             standard->trigger();QCOMPARE(window.font(),normalFont);
             small->trigger();
         }
         qw::MainWindow restored;
         QVERIFY(restored.findChild<QAction*>("fontSizeSmall")->isChecked());
+        QSettings().remove(QStringLiteral("view/fontSizeStep"));
+        qw::MainWindow legacy;
+        QVERIFY(legacy.findChild<QAction*>("fontSizeSmall")->isChecked());
+        legacy.findChild<QAction*>("fontSizeExtraSmall")->trigger();
+        qw::MainWindow extraRestored;
+        QVERIFY(extraRestored.findChild<QAction*>("fontSizeExtraSmall")->isChecked());
     }
     void compactControls() {
         qw::MainWindow window;window.resize(1280,960);window.show();
         auto* split=window.findChild<QSplitter*>("receiverSplit");auto* controls=window.findChild<QScrollArea*>("receiverControls");
         auto* tune=window.findChild<QPushButton*>("tuneButton");auto* offset=window.findChild<QPushButton*>("centerOnReceiveButton");
         auto* start=window.findChild<QPushButton*>("startDemodButton");auto* stop=window.findChild<QPushButton*>("stopDemodButton");
+        auto* demodLabel=window.findChild<QLabel*>("demodActionLabel");
         auto* rescan=window.findChild<QPushButton*>("rescanAudioOutputs");auto* summary=window.findChild<QLabel*>("demodSummary");
-        QVERIFY(split&&controls&&tune&&offset&&start&&stop&&rescan&&summary);
+        QVERIFY(split&&controls&&tune&&offset&&start&&stop&&demodLabel&&rescan&&summary);
         split->setSizes({950,300});
         rescan->setText(QStringLiteral("Audioausgabegeräte erneut suchen und aktualisieren"));
         QCoreApplication::processEvents();
-        QVERIFY(offset->y()>tune->y());QVERIFY(stop->y()>start->y());
+        QVERIFY(offset->y()>tune->y());QCOMPARE(stop->y(),start->y());QVERIFY(stop->x()>start->x());
+        QCOMPARE(demodLabel->text(),QStringLiteral("Demodulation"));QCOMPARE(start->text(),QStringLiteral("Start"));QCOMPARE(stop->text(),QStringLiteral("Stop"));
+        QCOMPARE(start->accessibleName(),QStringLiteral("Start demodulation"));QCOMPARE(stop->accessibleName(),QStringLiteral("Stop demodulation"));
+        QTRY_VERIFY(start->height()>=start->heightForWidth(start->width()));QTRY_VERIFY(stop->height()>=stop->heightForWidth(stop->width()));
         QVERIFY(rescan->hasHeightForWidth());QVERIFY(rescan->heightForWidth(100)>rescan->heightForWidth(300));
         QCOMPARE(summary->sizePolicy().horizontalPolicy(),QSizePolicy::Ignored);
         QTRY_COMPARE(controls->horizontalScrollBar()->maximum(),0);
@@ -1027,7 +1204,8 @@ private slots:
             }
         }
         auto* form=window.findChild<QFormLayout*>("demodForm");auto* bandwidth=window.findChild<QComboBox*>("amBandwidth");
-        QVERIFY(form&&bandwidth);auto* label=form->labelForField(bandwidth);QVERIFY(label);
+        auto* bandwidthForm=window.findChild<QFormLayout*>("demodBandwidthForm");
+        QVERIFY(form&&bandwidth&&bandwidthForm);auto* label=bandwidthForm->labelForField(bandwidth);QVERIFY(label);
         auto* tuningRow=window.findChild<QHBoxLayout*>("tuningRow");QVERIFY(tuningRow);
         auto* frequencyLabel=tuningRow->itemAt(0)->widget();auto* frequency=window.findChild<QLineEdit*>("receiveFrequency");
         QVERIFY(frequencyLabel&&frequency);
@@ -1046,15 +1224,17 @@ private slots:
         const int fieldCenter=bandwidth->mapTo(&window,bandwidth->rect().center()).y();
         QVERIFY(std::abs(labelCenter-fieldCenter)<=1);
         bandwidth->setMinimumHeight(70);
-        form->invalidate();form->activate();
+        bandwidthForm->invalidate();bandwidthForm->activate();form->invalidate();form->activate();
         QTRY_VERIFY_WITH_TIMEOUT(std::abs(label->mapTo(&window,label->rect().center()).y()-bandwidth->mapTo(&window,bandwidth->rect().center()).y())<=1,2000);
     }
     void translatedCompactControls() {
         const auto directory=QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations"));
-        for(const auto* language:{"ja","de","fr"}) {
+        for(const auto* language:{"en","ja","de","fr"}) {
             QTranslator translator;
-            if(!translator.load(QDir(directory).filePath(QStringLiteral("quadrawave_")+QLatin1String(language)+QStringLiteral(".qm"))))continue;
-            QCoreApplication::installTranslator(&translator);
+            if(QString::fromLatin1(language)!=QStringLiteral("en")) {
+                QVERIFY2(translator.load(QDir(directory).filePath(QStringLiteral("quadrawave_")+QLatin1String(language)+QStringLiteral(".qm"))),language);
+                QCoreApplication::installTranslator(&translator);
+            }
             {
                 qw::MainWindow window;window.resize(1280,960);window.show();
                 auto* split=window.findChild<QSplitter*>("receiverSplit");auto* controls=window.findChild<QScrollArea*>("receiverControls");
@@ -1073,7 +1253,9 @@ private slots:
                 const int buttonsRight=std::max(tune->mapTo(&window,tune->rect().topRight()).x(),offset->mapTo(&window,offset->rect().topRight()).x());
                 const int statusLeft=statusPanel->mapTo(&window,QPoint()).x();
                 QVERIFY2(statusLeft-buttonsRight>=0 && statusLeft-buttonsRight<=12,qPrintable(QStringLiteral("%1: %2").arg(QLatin1String(language)).arg(statusLeft-buttonsRight)));
-                QVERIFY2(stop->y()>start->y(),language);
+                QCOMPARE(stop->y(),start->y());QVERIFY2(stop->x()>start->x(),language);
+                QTRY_VERIFY_WITH_TIMEOUT(start->height()>=start->heightForWidth(start->width()),2000);
+                QTRY_VERIFY_WITH_TIMEOUT(stop->height()>=stop->heightForWidth(stop->width()),2000);
                 QTRY_COMPARE_WITH_TIMEOUT(controls->horizontalScrollBar()->maximum(),0,2000);
                 auto* record=window.findChild<QPushButton*>("startRecordingButton");QVERIFY(record);
                 QTRY_VERIFY_WITH_TIMEOUT(record->height()>=record->heightForWidth(record->width()),2000);
@@ -1081,8 +1263,119 @@ private slots:
                 QTRY_VERIFY_WITH_TIMEOUT(offset->height()>=offset->heightForWidth(offset->width()),2000);
                 offsetMode->setCurrentIndex(offsetMode->findData(static_cast<int>(qw::OffsetMode::Auto)));
                 QTRY_VERIFY_WITH_TIMEOUT(offset->height()>=offset->heightForWidth(offset->width()),2000);
+                auto* extraSmall=window.findChild<QAction*>("fontSizeExtraSmall");QVERIFY(extraSmall);extraSmall->trigger();QVERIFY(extraSmall->isChecked());
+                for(const auto* modeName:{"modeAm","modeEcss","modeSsb","modeCw","modeNfm","modeWfm"}) {
+                    auto* mode=window.findChild<QPushButton*>(modeName);QVERIFY(mode);mode->click();QTest::qWait(50);
+                    QTRY_COMPARE_WITH_TIMEOUT(controls->horizontalScrollBar()->maximum(),0,2000);
+                    for(const auto* fieldName:{"wfmVariant","fmDeemphasis","ssbSidebandRow","ssbLowCut","ssbHighCut","cwBandwidth","cwPitch","ecssSidebandRow","amBandwidth","dspAgc","squelchRow"}) {
+                        auto* field=window.findChild<QWidget*>(fieldName);QVERIFY(field);
+                        if(!field->isVisible())continue;
+                        auto* rowForm=qobject_cast<QFormLayout*>(field->parentWidget()->layout());QVERIFY(rowForm);
+                        auto* rowLabel=rowForm->labelForField(field);QVERIFY(rowLabel);
+                        QTRY_VERIFY_WITH_TIMEOUT(rowLabel->isVisible(),2000);
+                        const int gap=field->geometry().left()-rowLabel->geometry().right()-1;
+                        if(field->geometry().top()<=rowLabel->geometry().bottom()) {
+                            QVERIFY2(gap>=0 && gap<=rowForm->horizontalSpacing()+1,fieldName);
+                            QVERIFY2(rowLabel->width()<=rowLabel->sizeHint().width()+1,qPrintable(QStringLiteral("%1: width %2, hint %3").arg(QLatin1String(fieldName)).arg(rowLabel->width()).arg(rowLabel->sizeHint().width())));
+                        } else QVERIFY(field->geometry().top()>rowLabel->geometry().bottom());
+                        QVERIFY(field->geometry().bottom()<field->parentWidget()->height());
+                    }
+                }
             }
-            QCoreApplication::removeTranslator(&translator);
+            if(QString::fromLatin1(language)!=QStringLiteral("en"))QCoreApplication::removeTranslator(&translator);
+        }
+    }
+    void compactSidebandButtons() {
+        const auto directory=QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations"));
+        for(const auto* language:{"en","ja","de","fr"}) {
+            QTranslator translator;
+            if(QString::fromLatin1(language)!=QStringLiteral("en")) {
+                QVERIFY2(translator.load(QDir(directory).filePath(QStringLiteral("quadrawave_")+QLatin1String(language)+QStringLiteral(".qm"))),language);
+                QCoreApplication::installTranslator(&translator);
+            }
+            {
+                qw::MainWindow window;window.resize(1280,960);window.show();
+                auto* split=window.findChild<QSplitter*>("receiverSplit");auto* form=window.findChild<QFormLayout*>("demodForm");
+                auto* mode=window.findChild<QPushButton*>("modeSsb");auto* row=window.findChild<QWidget*>("ssbSidebandRow");
+                auto* usb=window.findChild<QPushButton*>("ssbUsbButton");auto* lsb=window.findChild<QPushButton*>("ssbLsbButton");
+                QVERIFY(split&&form&&mode&&row&&usb&&lsb);split->setSizes({950,300});mode->click();QCoreApplication::processEvents();
+                auto* sidebandForm=qobject_cast<QFormLayout*>(row->parentWidget()->layout());QVERIFY(sidebandForm);
+                auto* label=sidebandForm->labelForField(row);QVERIFY(label);
+                QPushButton reference(QStringLiteral("USB"),&window);reference.setCheckable(true);
+                QCOMPARE(usb->sizeHint().height(),reference.sizeHint().height());
+                for(auto* button:{usb,lsb}) {
+                    QVERIFY(button->minimumSizeHint().width()>=button->fontMetrics().horizontalAdvance(button->text())+8);
+                    QVERIFY(button->width()>=button->fontMetrics().horizontalAdvance(button->text())+8);
+                }
+                int maxLabel=0;
+                for(int i=0;i<sidebandForm->rowCount();++i) {
+                    auto* item=sidebandForm->itemAt(i,QFormLayout::LabelRole);
+                    if(item&&item->widget()&&item->widget()->isVisible())maxLabel=std::max(maxLabel,item->sizeHint().width());
+                }
+                const auto margins=sidebandForm->contentsMargins();
+                const int available=sidebandForm->geometry().width()-margins.left()-margins.right();
+                if(maxLabel+row->minimumSizeHint().width()+12<=available) {
+                    QTRY_VERIFY_WITH_TIMEOUT(std::abs(label->mapTo(&window,label->rect().center()).y()-row->mapTo(&window,row->rect().center()).y())<=1,2000);
+                }
+                usb->click();QVERIFY(usb->isChecked());lsb->click();QVERIFY(lsb->isChecked());
+                auto* ecss=window.findChild<QPushButton*>("modeEcss");QVERIFY(ecss);ecss->click();
+                auto* ecssGroup=window.findChild<QWidget*>("ecssSidebandGroup");auto* ecssRow=window.findChild<QWidget*>("ecssSidebandRow");
+                QVERIFY(ecssGroup&&ecssRow);auto* ecssForm=qobject_cast<QFormLayout*>(ecssGroup->layout());QVERIFY(ecssForm);
+                auto* ecssLabel=qobject_cast<QLabel*>(ecssForm->labelForField(ecssRow));QVERIFY(ecssLabel);
+                QVERIFY(ecssLabel->alignment().testFlag(Qt::AlignVCenter));
+                QTRY_VERIFY_WITH_TIMEOUT(ecssRow->isVisible()&&ecssLabel->isVisible(),2000);
+                QCoreApplication::processEvents();
+                const int ecssAvailable=ecssGroup->width()-ecssForm->contentsMargins().left()-ecssForm->contentsMargins().right();
+                if(ecssLabel->sizeHint().width()+ecssRow->minimumSizeHint().width()+12<=ecssAvailable) {
+                    QTRY_VERIFY_WITH_TIMEOUT(std::abs(ecssLabel->mapTo(&window,ecssLabel->rect().center()).y()-ecssRow->mapTo(&window,ecssRow->rect().center()).y())<=1,2000);
+                    auto* dsb=window.findChild<QPushButton*>("ecssDSBButton");QVERIFY(dsb);
+                    QTRY_VERIFY_WITH_TIMEOUT(std::abs(ecssLabel->mapTo(&window,ecssLabel->rect().center()).y()-dsb->mapTo(&window,dsb->rect().center()).y())<=1,2000);
+                } else {
+                    const int gap=ecssRow->mapTo(&window,QPoint()).y()-(ecssLabel->mapTo(&window,QPoint()).y()+ecssLabel->height());
+                    QVERIFY2(gap>=0 && gap<=ecssForm->verticalSpacing(),language);
+                }
+                for(const auto* name:{"ecssDSBButton","ecssUSBButton","ecssLSBButton"}) {
+                    auto* button=window.findChild<QPushButton*>(name);QVERIFY(button&&button->isVisible());
+                    QVERIFY(button->width()>=button->fontMetrics().horizontalAdvance(button->text())+8);
+                }
+                mode->click();QVERIFY(row->isVisible());
+                if(QString::fromLatin1(language)==QStringLiteral("en")) {
+                    QFont larger=window.font();larger.setPointSizeF(std::max(12.0,larger.pointSizeF()*1.3));window.setFont(larger);
+                    QTRY_VERIFY_WITH_TIMEOUT(usb->width()>=usb->fontMetrics().horizontalAdvance(usb->text())+8,2000);
+                }
+            }
+            if(QString::fromLatin1(language)!=QStringLiteral("en"))QCoreApplication::removeTranslator(&translator);
+        }
+    }
+    void ecssBandwidthSpacing() {
+        const auto directory=QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations"));
+        for(const auto* language:{"en","ja","de","fr"}) {
+            QTranslator translator;
+            if(QString::fromLatin1(language)!=QStringLiteral("en")) {
+                QVERIFY2(translator.load(QDir(directory).filePath(QStringLiteral("quadrawave_")+QLatin1String(language)+QStringLiteral(".qm"))),language);
+                QCoreApplication::installTranslator(&translator);
+            }
+            {
+                qw::MainWindow window;window.resize(1280,960);window.show();
+                auto* mode=window.findChild<QPushButton*>("modeEcss");auto* group=window.findChild<QWidget*>("demodBandwidthGroup");
+                auto* form=window.findChild<QFormLayout*>("demodBandwidthForm");auto* bandwidth=window.findChild<QComboBox*>("amBandwidth");
+                auto* outer=window.findChild<QFormLayout*>("demodForm");auto* agc=window.findChild<QComboBox*>("dspAgc");
+                QVERIFY(mode&&group&&form&&bandwidth&&outer&&agc);mode->click();QCoreApplication::processEvents();
+                auto* label=form->labelForField(bandwidth);QVERIFY(label&&label->isVisible()&&bandwidth->isVisible());
+                QTRY_VERIFY_WITH_TIMEOUT(bandwidth->height()>=bandwidth->sizeHint().height(),2000);
+                const auto nextGap=[&] {return agc->mapTo(&window,QPoint()).y()-(bandwidth->mapTo(&window,QPoint()).y()+bandwidth->height());};
+                QTRY_VERIFY_WITH_TIMEOUT(nextGap()>=0 && nextGap()<=outer->verticalSpacing()+1,2000);
+                group->setFixedWidth(label->sizeHint().width()+2);group->updateGeometry();form->invalidate();form->activate();
+                QTRY_VERIFY_WITH_TIMEOUT(bandwidth->height()>=bandwidth->sizeHint().height(),2000);
+                QVERIFY(label->height()>=label->fontMetrics().height());
+                const auto labelTop=label->mapTo(&window,QPoint()).y();const auto fieldTop=bandwidth->mapTo(&window,QPoint()).y();
+                QVERIFY2(fieldTop>=labelTop+label->height(),language);
+                const int gap=fieldTop-(labelTop+label->height());
+                QVERIFY2(gap>=0 && gap<=form->verticalSpacing(),qPrintable(QStringLiteral("%1: gap %2").arg(QLatin1String(language)).arg(gap)));
+                QVERIFY2(label->geometry().bottom()<group->height() && bandwidth->geometry().bottom()<group->height(),language);
+                QTRY_VERIFY_WITH_TIMEOUT(nextGap()>=0 && nextGap()<=outer->verticalSpacing()+1,2000);
+            }
+            if(QString::fromLatin1(language)!=QStringLiteral("en"))QCoreApplication::removeTranslator(&translator);
         }
     }
     void demodStatusLines() {
@@ -1249,6 +1542,39 @@ private slots:
         const auto first=data.read(8);QCOMPARE(first.size(),8);QVERIFY(data.seek(data.size()-8));const auto last=data.read(8);QCOMPARE(last.size(),8);
         QVERIFY(std::abs(magnitude(first)-0.5f)<0.0001f);
         QVERIFY(std::abs(magnitude(last)-0.561009f)<0.0001f);
+    }
+    void gainSliderKeyboardFocus() {
+        qw::MainWindow window;window.show();
+        auto* action=window.findChild<QAction*>("deviceSettingsAction");auto* dock=window.findChild<QDockWidget*>("deviceSettingsDock");
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");auto* close=window.findChild<QPushButton*>("closeButton");
+        QVERIFY(action&&dock&&scan&&open&&close);action->trigger();
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();QTRY_VERIFY(close->isEnabled());
+        auto* slider=window.findChild<QSlider*>("gain");QVERIFY(slider&&slider->isEnabled());
+        dock->activateWindow();QApplication::setActiveWindow(dock);slider->setFocus();QVERIFY(slider->hasFocus());
+        const auto step=[&](Qt::Key key,const QString& expected) {
+            QPointer<QSlider> previous=window.findChild<QSlider*>("gain");QVERIFY(previous&&previous->hasFocus());
+            QTest::keyClick(previous,key);QTRY_VERIFY_WITH_TIMEOUT(previous.isNull(),5000);
+            auto* current=window.findChild<QSlider*>("gain");QVERIFY(current);
+            QTRY_VERIFY_WITH_TIMEOUT(current->hasFocus(),2000);
+            QCOMPARE(window.findChild<QLabel*>("value:gain")->text(),expected);
+        };
+        step(Qt::Key_Right,QStringLiteral("5.5 dB"));step(Qt::Key_Up,QStringLiteral("6 dB"));step(Qt::Key_Left,QStringLiteral("5.5 dB"));step(Qt::Key_Down,QStringLiteral("5 dB"));
+        slider=window.findChild<QSlider*>("gain");QVERIFY(slider&&slider->hasFocus());
+        QPointer<QSlider> beforeClick=slider;
+        QTest::mouseClick(slider,Qt::LeftButton,Qt::NoModifier,QPoint(slider->width()-3,slider->height()/2));
+        QTRY_VERIFY_WITH_TIMEOUT(beforeClick.isNull(),5000);
+        slider=window.findChild<QSlider*>("gain");QVERIFY(slider);QTRY_VERIFY_WITH_TIMEOUT(slider->hasFocus(),2000);
+        const int afterClick=slider->value();QVERIFY(afterClick>slider->minimum());
+        QPointer<QSlider> afterMouse=slider;QTest::keyClick(slider,Qt::Key_Left);QTRY_VERIFY_WITH_TIMEOUT(afterMouse.isNull(),5000);
+        slider=window.findChild<QSlider*>("gain");QVERIFY(slider);QCOMPARE(slider->value(),afterClick-1);QTRY_VERIFY(slider->hasFocus());
+        slider=window.findChild<QSlider*>("gain");QVERIFY(slider&&slider->hasFocus());
+        auto* timer=slider->parentWidget()->findChild<QTimer*>();QVERIFY(timer);
+        QPointer<QSlider> previous=slider;slider->setValue(slider->value()+1);timer->stop();
+        QVERIFY(QMetaObject::invokeMethod(timer,"timeout",Qt::DirectConnection));
+        window.activateWindow();QApplication::setActiveWindow(&window);
+        QTRY_VERIFY_WITH_TIMEOUT(previous.isNull(),5000);
+        auto* current=window.findChild<QSlider*>("gain");QVERIFY(current);QVERIFY(!current->hasFocus());
+        QCOMPARE(QApplication::activeWindow(),static_cast<QWidget*>(&window));
     }
     void automaticGainRestoresManual() {
         qw::MainWindow window;window.show();
@@ -1455,7 +1781,9 @@ private slots:
         QVERIFY(!openSigmf->isEnabled());
         QVERIFY(window.findChild<QLabel*>("iqRecordingIndicator")->isVisible());
         QVERIFY(!window.findChild<QPushButton*>("chooseRecordingDirectory")->isEnabled());
-        window.findChild<QDialog*>("iqRecordingDetails")->close();QVERIFY(stopIq->isEnabled());
+        auto* iqDialog=window.findChild<QDialog*>("iqRecordingDetails");
+        auto* iqButtons=window.findChild<QDialogButtonBox*>("iqRecordingDetailsButtons");QVERIFY(iqDialog&&iqButtons&&iqButtons->button(QDialogButtonBox::Ok));
+        iqButtons->button(QDialogButtonBox::Ok)->click();QVERIFY(!iqDialog->isVisible());QVERIFY(stopIq->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(iqStatus->toPlainText().contains(path),5000);
         for(const auto* field:{"Started:","Directory:","File:","File size:","Elapsed:","Format:"})
             QVERIFY2(iqStatus->toPlainText().contains(QString::fromLatin1(field)),field);
@@ -1478,6 +1806,9 @@ private slots:
         QVERIFY(afStatus->toPlainText().contains(QStringLiteral("Elapsed:")));
         QVERIFY(afStatus->toPlainText().contains(QStringLiteral("Format:")));
         QVERIFY(afStatus->height()>afStatus->fontMetrics().height()*2);
+        auto* afDialog=window.findChild<QDialog*>("audioRecordingDetails");
+        auto* afButtons=window.findChild<QDialogButtonBox*>("audioRecordingDetailsButtons");QVERIFY(afDialog&&afButtons&&afButtons->button(QDialogButtonBox::Ok));
+        afButtons->button(QDialogButtonBox::Ok)->click();QVERIFY(!afDialog->isVisible());QVERIFY(stopAf->isEnabled());
         QCOMPARE(pane->width(),originalWidth);QCOMPARE(pane->horizontalScrollBar()->maximum(),0);
         stopAf->click();QTRY_VERIFY(startAf->isEnabled());stopIq->click();QTRY_VERIFY(startIq->isEnabled());
         QTRY_VERIFY(openSigmf->isEnabled());

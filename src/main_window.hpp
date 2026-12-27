@@ -30,6 +30,7 @@ class QGroupBox;
 class QTextEdit;
 class QVBoxLayout;
 class QMenu;
+class QTimer;
 
 namespace qw {
 inline constexpr int defaultWfmBandwidthHz=150000;
@@ -63,6 +64,8 @@ private:
     void updateSpectrumPassband(const DemodStatus* applied=nullptr);
     void syncSsbCutControls();
     void updateSsbCutWidth(int width);
+    void scheduleDemodBandwidth();
+    void applyPendingDemodBandwidth();
     void setupLanguageMenu();
     void refreshAudioSinks();
     void loadAfFilterSettings();
@@ -141,6 +144,7 @@ private:
     QButtonGroup* modeButtons_=nullptr;
     QComboBox* wfmVariant_=nullptr;
     QComboBox* ssbVariant_=nullptr;
+    QWidget *ssbSidebandRow_=nullptr,*ecssSidebandRow_=nullptr,*ecssSidebandGroup_=nullptr;
     QSpinBox* ssbLowCut_=nullptr;
     QSpinBox* ssbHighCut_=nullptr;
     QSpinBox* cwBandwidth_=nullptr;
@@ -165,6 +169,10 @@ private:
     QSlider* squelch_ = nullptr;
     QLabel* demodStatus_ = nullptr;
     bool demodRunning_ = false;
+    struct PendingDemodBandwidth {DemodMode mode; int width; int lowCut;};
+    std::optional<PendingDemodBandwidth> pendingDemodBandwidth_;
+    QTimer* demodBandwidthTimer_=nullptr;
+    bool demodBandwidthTextEditing_=false;
 
     QPushButton* chooseRecordingDir_ = nullptr;
     QComboBox* recordingFormat_ = nullptr;

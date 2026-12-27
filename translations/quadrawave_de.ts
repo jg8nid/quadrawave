@@ -1779,6 +1779,26 @@ Zeitüberschreitungen: %10 · Leere Lesevorgänge: %11</translation>
         <translation>Lesezeichenliste</translation>
     </message>
     <message>
+        <source>AGC</source>
+        <translation>AGC</translation>
+    </message>
+    <message>
+        <source>Extra small</source>
+        <translation>Sehr klein</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>Starten</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Stoppen</translation>
+    </message>
+    <message>
+        <source>Sideband</source>
+        <translation>Seitenband</translation>
+    </message>
+    <message>
         <source>Demodulated signal spectrum</source>
         <translation>Demoduliertes Signalspektrum</translation>
     </message>
@@ -2408,6 +2428,13 @@ Schrittweite: %4 Hz · Ursprung: %5 Hz</translation>
     <message>
         <source>Level (dB relative):</source>
         <translation>Pegel (dB relativ):</translation>
+    </message>
+</context>
+<context>
+    <name>DemodControls</name>
+    <message>
+        <source>Demodulation</source>
+        <translation>Demodulation</translation>
     </message>
 </context>
 </TS>

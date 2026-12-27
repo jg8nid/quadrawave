@@ -3,6 +3,7 @@
 
 #include "main_window.hpp"
 #include "window_visibility_toggle.hpp"
+#include "adaptive_flow_layout.hpp"
 #include <QAction>
 #include <QComboBox>
 #include <QDockWidget>
@@ -28,7 +29,7 @@ void MainWindow::setupDeviceSettings(QMenu* file) {
     devices_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     devices_->setMinimumContentsLength(16);
     deviceLayout->addWidget(devices_);
-    auto* row = new QHBoxLayout;
+    auto* row = new AdaptiveFlowLayout;
     scan_ = new QPushButton(tr("Scan"), devicePanel); scan_->setObjectName(QStringLiteral("scanButton"));
     open_ = new QPushButton(tr("Attach"), devicePanel); open_->setObjectName(QStringLiteral("openButton"));
     close_ = new QPushButton(tr("Detach"), devicePanel); close_->setObjectName(QStringLiteral("closeButton"));

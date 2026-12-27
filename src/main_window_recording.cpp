@@ -3,9 +3,11 @@
 
 #include "main_window.hpp"
 #include "wrapping_display.hpp"
+#include "adaptive_flow_layout.hpp"
 #include "ui_language.hpp"
 #include <QComboBox>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -38,7 +40,7 @@ void MainWindow::setupRecordingControls(QWidget* spectrumPanel,QVBoxLayout* spec
     recordingControlsLayout->setContentsMargins(0,0,0,0);
     auto makeRecordingUi=[&](bool audio) {
         auto* group=new QGroupBox(audio?tr("Audio recording"):tr("SigMF (IQ) recording"),recordingControls);
-        auto* row=new QHBoxLayout(group);
+        auto* row=new AdaptiveFlowLayout(group);
         auto* start=new QPushButton(tr("Start recording"),group);
         auto* stop=new QPushButton(tr("Stop recording"),group);
         auto* detailsButton=new QPushButton(tr("Recording details…"),group);
@@ -46,7 +48,7 @@ void MainWindow::setupRecordingControls(QWidget* spectrumPanel,QVBoxLayout* spec
         indicator->setObjectName(audio?QStringLiteral("audioRecordingIndicator"):QStringLiteral("iqRecordingIndicator"));
         indicator->setStyleSheet(QStringLiteral("color: #d02020; font-weight: bold;"));
         indicator->hide();
-        row->addWidget(start);row->addWidget(stop);row->addWidget(detailsButton);row->addWidget(indicator);row->addStretch();
+        row->addWidget(start);row->addWidget(stop);row->addWidget(detailsButton);row->addWidget(indicator);
         recordingControlsLayout->addWidget(group,1);
         auto* dialog=new QDialog(this);
         dialog->setObjectName(audio?QStringLiteral("audioRecordingDetails"):QStringLiteral("iqRecordingDetails"));
@@ -61,6 +63,9 @@ void MainWindow::setupRecordingControls(QWidget* spectrumPanel,QVBoxLayout* spec
         formatRow->addWidget(new QLabel(tr("Format"),dialog));formatRow->addWidget(format,1);centerRecordingRow(formatRow);
         auto* status=new WrappingDisplay(tr("Not recording"),dialog);
         layout->addWidget(choose);layout->addWidget(dir);layout->addLayout(formatRow);layout->addWidget(status);layout->addStretch();
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok,dialog);
+        buttons->setObjectName(audio?QStringLiteral("audioRecordingDetailsButtons"):QStringLiteral("iqRecordingDetailsButtons"));
+        layout->addWidget(buttons);connect(buttons,&QDialogButtonBox::accepted,dialog,&QDialog::accept);
         connect(detailsButton,&QPushButton::clicked,this,[dialog]{dialog->show();dialog->raise();dialog->activateWindow();});
         if(audio) {
             startAudioRecording_=start;stopAudioRecording_=stop;audioRecordingIndicator_=indicator;

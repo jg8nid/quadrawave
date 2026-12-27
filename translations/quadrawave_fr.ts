@@ -1779,6 +1779,26 @@ Expirations : %10 · Lectures vides : %11</translation>
         <translation>Liste des favoris</translation>
     </message>
     <message>
+        <source>AGC</source>
+        <translation>CAG</translation>
+    </message>
+    <message>
+        <source>Extra small</source>
+        <translation>Très petite</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>Démarrer</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Arrêter</translation>
+    </message>
+    <message>
+        <source>Sideband</source>
+        <translation>Bande latérale</translation>
+    </message>
+    <message>
         <source>Demodulated signal spectrum</source>
         <translation>Spectre du signal démodulé</translation>
     </message>
@@ -2408,6 +2428,13 @@ Pas : %4 Hz · Origine : %5 Hz</translation>
     <message>
         <source>Level (dB relative):</source>
         <translation>Niveau (dB relatif) :</translation>
+    </message>
+</context>
+<context>
+    <name>DemodControls</name>
+    <message>
+        <source>Demodulation</source>
+        <translation>Démodulation</translation>
     </message>
 </context>
 </TS>

@@ -1498,6 +1498,26 @@ Timeouts: %10 · Zero reads: %11</source>
         <translation>ブックマーク一覧</translation>
     </message>
     <message>
+        <source>AGC</source>
+        <translation>AGC</translation>
+    </message>
+    <message>
+        <source>Extra small</source>
+        <translation>さらに小さく</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>開始</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Sideband</source>
+        <translation>側波帯</translation>
+    </message>
+    <message>
         <source>Demodulated signal spectrum</source>
         <translation>復調信号スペクトル</translation>
     </message>
@@ -2111,6 +2131,13 @@ Step: %4 Hz · Origin: %5 Hz</source>
     <message>
         <source>Level (dB relative):</source>
         <translation>レベル（相対dB）:</translation>
+    </message>
+</context>
+<context>
+    <name>DemodControls</name>
+    <message>
+        <source>Demodulation</source>
+        <translation>復調</translation>
     </message>
 </context>
 </TS>

@@ -15,6 +15,7 @@
 #include "af_output.hpp"
 #include <QAction>
 #include <QActionGroup>
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -65,6 +66,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -76,6 +78,7 @@
 namespace qw {
 namespace {
 constexpr int afSliderSteps=1000;
+constexpr std::array<int,4> wfmSpectrumLimits{16000,24000,60000,100000};
 int afSliderPosition(int hz,int minimum,int maximum) {
     const double fraction=std::log(static_cast<double>(std::clamp(hz,minimum,maximum))/minimum)/std::log(static_cast<double>(maximum)/minimum);
     return std::clamp(static_cast<int>(std::lround(fraction*afSliderSteps)),0,afSliderSteps);
@@ -266,6 +269,75 @@ private:
     std::optional<QPointF> cursorPos_;
     QString levelLowKey_,levelHighKey_;
 };
+// Keep the native button height and painting while avoiding a style's wide
+// default minimum for short sideband names.
+class SidebandButton final : public QPushButton {
+public:
+    SidebandButton(const QString& text,QWidget* parent):QPushButton(text,parent) {}
+    QSize sizeHint() const override {
+        QSize size=QPushButton::sizeHint();
+        QStyleOptionButton option;initStyleOption(&option);
+        option.rect=QRect(0,0,200,std::max(1,size.height()));
+        const auto content=style()->subElementRect(QStyle::SE_PushButtonContents,&option,this);
+        const int inset=content.isValid()?std::max(0,option.rect.width()-content.width()):0;
+        size.setWidth(fontMetrics().horizontalAdvance(text())+std::max(16,inset+8));
+        return size;
+    }
+    QSize minimumSizeHint() const override {return sizeHint();}
+};
+class ContentSizedComboBox final : public QComboBox {
+public:
+    explicit ContentSizedComboBox(QWidget* parent):QComboBox(parent) {setSizeAdjustPolicy(QComboBox::AdjustToContents);}
+    void updateContentWidth() {
+        int textWidth=0;
+        for(int i=0;i<count();++i)textWidth=std::max(textWidth,fontMetrics().horizontalAdvance(itemText(i)));
+        QStyleOptionComboBox option;initStyleOption(&option);
+        const int probeWidth=std::max(256,textWidth+64);
+        option.rect=QRect(0,0,probeWidth,std::max(1,sizeHint().height()));
+        const auto field=style()->subControlRect(QStyle::CC_ComboBox,&option,QStyle::SC_ComboBoxEditField,this);
+        const int decoration=field.isValid()?std::max(0,probeWidth-field.width()):32;
+        const int width=textWidth+decoration+8;
+        setMinimumWidth(width);view()->setMinimumWidth(width);updateGeometry();
+    }
+protected:
+    void changeEvent(QEvent* event) override {
+        QComboBox::changeEvent(event);
+        if(event->type()==QEvent::FontChange || event->type()==QEvent::StyleChange || event->type()==QEvent::ApplicationFontChange)
+            QTimer::singleShot(0,this,[this]{updateContentWidth();});
+    }
+};
+// Keep the form at its natural height after its contents wrap, without letting
+// unused space separate it from the next control.
+class CompactFormGroup final : public QWidget {
+public:
+    using QWidget::QWidget;
+    std::function<void()> heightChanged;
+protected:
+    bool event(QEvent* event) override {
+        const auto type=event->type();
+        const bool handled=QWidget::event(event);
+        if(type==QEvent::Resize || type==QEvent::LayoutRequest || type==QEvent::FontChange || type==QEvent::StyleChange || type==QEvent::Show)
+            scheduleHeight();
+        return handled;
+    }
+private:
+    void scheduleHeight() {
+        if(queued_)return;
+        queued_=true;
+        QTimer::singleShot(0,this,[this] {
+            queued_=false;
+            if(!layout() || width()<=0)return;
+            int required=layout()->heightForWidth(width());
+            if(required<0)required=layout()->sizeHint().height();
+            required=std::max(required,layout()->minimumSize().height());
+            if(required>=0 && (minimumHeight()!=required || maximumHeight()!=required)) {
+                setFixedHeight(required);
+                if(heightChanged)heightChanged();
+            }
+        });
+    }
+    bool queued_=false;
+};
 // Mirrors layout sizing without hiding or reparenting the live controls.
 class FormSizeProxy final : public QWidget {
 public:
@@ -274,11 +346,17 @@ public:
         else setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Preferred);
     }
     QSize sizeHint() const override {
-        if(auto* widget=source_->widget())return widget->sizeHint().expandedTo(widget->minimumSize());
+        if(auto* widget=source_->widget()) {
+            if(dynamic_cast<CompactFormGroup*>(widget))return widget->layout()->sizeHint();
+            return widget->sizeHint().expandedTo(widget->minimumSize());
+        }
         return source_->sizeHint();
     }
     QSize minimumSizeHint() const override {
-        if(auto* widget=source_->widget())return widget->minimumSizeHint().expandedTo(widget->minimumSize());
+        if(auto* widget=source_->widget()) {
+            if(dynamic_cast<CompactFormGroup*>(widget))return widget->layout()->minimumSize();
+            return widget->minimumSizeHint().expandedTo(widget->minimumSize());
+        }
         return source_->minimumSize();
     }
     bool hasHeightForWidth() const override {
@@ -286,6 +364,10 @@ public:
         return source_->hasHeightForWidth();
     }
     int heightForWidth(int width) const override {
+        if(auto* widget=source_->widget();widget && dynamic_cast<CompactFormGroup*>(widget)) {
+            const int height=widget->layout()->heightForWidth(width);
+            return std::max(height<0?widget->layout()->sizeHint().height():height,widget->layout()->minimumSize().height());
+        }
         int result=source_->widget()?source_->widget()->heightForWidth(width):source_->heightForWidth(width);
         if(result<0)result=sizeHint().height();
         if(auto* widget=source_->widget())result=std::max(result,widget->minimumHeight());
@@ -876,23 +958,25 @@ MainWindow::MainWindow() {
     auto* fontActions=new QActionGroup(this);
     fontActions->setExclusive(true);
     const auto baseFont=font();
-    const auto applyFont=[this,baseFont](bool small) {
+    const auto applyFont=[this,baseFont](int reduction) {
         auto adjusted=baseFont;
-        if(small) {
-            if(adjusted.pointSizeF()>0) adjusted.setPointSizeF(std::max(1.0,adjusted.pointSizeF()-1.0));
-            else if(adjusted.pixelSize()>0) adjusted.setPixelSize(std::max(1,adjusted.pixelSize()-1));
+        if(reduction>0) {
+            if(adjusted.pointSizeF()>0) adjusted.setPointSizeF(std::max(1.0,adjusted.pointSizeF()-reduction));
+            else if(adjusted.pixelSize()>0) adjusted.setPixelSize(std::max(1,adjusted.pixelSize()-reduction));
         }
         setFont(adjusted);
     };
-    const bool smallFont=QSettings().value(QStringLiteral("view/smallFont"),false).toBool();
-    for(const auto& [label,small,name]:std::initializer_list<std::tuple<QString,bool,const char*>>{
-        {tr("Standard"),false,"fontSizeStandard"},{tr("Small"),true,"fontSizeSmall"}}) {
+    QSettings fontSettings;
+    const int savedFontStep=fontSettings.value(QStringLiteral("view/fontSizeStep"),fontSettings.value(QStringLiteral("view/smallFont"),false).toBool()?1:0).toInt();
+    const int fontStep=std::clamp(savedFontStep,0,2);
+    for(const auto& [label,step,name]:std::initializer_list<std::tuple<QString,int,const char*>>{
+        {tr("Standard"),0,"fontSizeStandard"},{tr("Small"),1,"fontSizeSmall"},{tr("Extra small"),2,"fontSizeExtraSmall"}}) {
         auto* action=fontMenu->addAction(label);
         action->setObjectName(QString::fromLatin1(name));
-        action->setCheckable(true);fontActions->addAction(action);action->setChecked(small==smallFont);
-        connect(action,&QAction::triggered,this,[applyFont,small]{applyFont(small);QSettings().setValue(QStringLiteral("view/smallFont"),small);});
+        action->setCheckable(true);fontActions->addAction(action);action->setChecked(step==fontStep);
+        connect(action,&QAction::triggered,this,[applyFont,step]{applyFont(step);QSettings settings;settings.setValue(QStringLiteral("view/fontSizeStep"),step);settings.setValue(QStringLiteral("view/smallFont"),step>0);});
     }
-    applyFont(smallFont);
+    applyFont(fontStep);
     viewMenu->addSeparator();
     setS9_=viewMenu->addAction(tr("Set S9 reference…"));
     setS9_->setObjectName(QStringLiteral("setS9Reference"));
@@ -915,6 +999,24 @@ MainWindow::MainWindow() {
     auto* amLayout = new QFormLayout(amGroup);
     amLayout->setObjectName(QStringLiteral("demodForm"));
     amLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    amLayout->setVerticalSpacing(3);
+    // Each control gets its own form so its label width does not affect other rows.
+    const auto addDemodField=[amGroup,amLayout](QWidget* label,QWidget* field) {
+        auto* group=new CompactFormGroup(amGroup);
+        auto policy=QSizePolicy(QSizePolicy::Preferred,QSizePolicy::Preferred);
+        policy.setHeightForWidth(true);group->setSizePolicy(policy);
+        auto* form=new QFormLayout(group);
+        form->setContentsMargins(0,0,0,0);form->setVerticalSpacing(3);
+        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        form->setFieldGrowthPolicy(amLayout->fieldGrowthPolicy());
+        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        form->addRow(label,field);centerFormFields(form);
+        group->heightChanged=[amGroup]{amGroup->scheduleMeasurement();};
+        amLayout->addRow(group);
+    };
+    const auto addDemodRow=[amGroup,addDemodField](const QString& text,QWidget* field) {
+        addDemodField(new QLabel(text,amGroup),field);
+    };
     modeButtons_=new QButtonGroup(amGroup);
     auto* modeRows=new QGridLayout;
     int modeIndex=0;
@@ -942,31 +1044,45 @@ MainWindow::MainWindow() {
     wfmVariant_->setObjectName(QStringLiteral("wfmVariant"));
     wfmVariant_->addItem(tr("Mono"),static_cast<int>(DemodMode::BroadcastFmMono));
     wfmVariant_->addItem(tr("Stereo"),static_cast<int>(DemodMode::BroadcastFmStereo));
-    amLayout->addRow(tr("FM audio"),wfmVariant_);
+    addDemodRow(tr("FM audio"),wfmVariant_);
     ssbVariant_=new QComboBox(amGroup);
     ssbVariant_->setObjectName(QStringLiteral("ssbVariant"));
     ssbVariant_->addItem(tr("USB"),static_cast<int>(DemodMode::USB));
     ssbVariant_->addItem(tr("LSB"),static_cast<int>(DemodMode::LSB));
-    amLayout->addRow(tr("SSB sideband"),ssbVariant_);
+    ssbVariant_->hide();
+    ssbSidebandRow_=new QWidget(amGroup);ssbSidebandRow_->setObjectName(QStringLiteral("ssbSidebandRow"));
+    auto* ssbButtonsLayout=new QHBoxLayout(ssbSidebandRow_);ssbButtonsLayout->setContentsMargins(0,0,0,0);ssbButtonsLayout->setSpacing(4);
+    auto* ssbButtons=new QButtonGroup(ssbSidebandRow_);
+    for(int i=0;i<ssbVariant_->count();++i) {
+        auto* button=new SidebandButton(ssbVariant_->itemText(i),ssbSidebandRow_);button->setCheckable(true);
+        button->setObjectName(i==0?QStringLiteral("ssbUsbButton"):QStringLiteral("ssbLsbButton"));
+        ssbButtons->addButton(button,i);ssbButtonsLayout->addWidget(button,1);
+    }
+    ssbButtons->button(ssbVariant_->currentIndex())->setChecked(true);
+    connect(ssbVariant_,&QComboBox::currentIndexChanged,this,[ssbButtons](int index){if(auto* button=ssbButtons->button(index))button->setChecked(true);});
+    addDemodRow(tr("Sideband"),ssbSidebandRow_);
     ssbLowCut_=new QSpinBox(amGroup);ssbLowCut_->setObjectName(QStringLiteral("ssbLowCut"));
     ssbLowCut_->setRange(50,1000);ssbLowCut_->setSingleStep(50);ssbLowCut_->setSuffix(tr(" Hz"));ssbLowCut_->setValue(static_cast<int>(ssbLowCutHz));
-    amLayout->addRow(tr("Low cut frequency"),ssbLowCut_);
+    ssbLowCut_->setKeyboardTracking(false);
+    addDemodRow(tr("Low cut frequency"),ssbLowCut_);
     ssbHighCut_=new QSpinBox(amGroup);ssbHighCut_->setObjectName(QStringLiteral("ssbHighCut"));
     {const auto [minimum,maximum]=demodBandwidthRange(DemodMode::USB);ssbHighCut_->setRange(ssbLowCut_->minimum()+minimum,ssbLowCut_->maximum()+maximum);}
     ssbHighCut_->setSingleStep(50);ssbHighCut_->setSuffix(tr(" Hz"));ssbHighCut_->setValue(static_cast<int>(ssbLowCutHz)+defaultSsbBandwidthHz);
-    amLayout->addRow(tr("High cut frequency"),ssbHighCut_);
+    ssbHighCut_->setKeyboardTracking(false);
+    addDemodRow(tr("High cut frequency"),ssbHighCut_);
     cwBandwidth_=new QSpinBox(amGroup);cwBandwidth_->setObjectName(QStringLiteral("cwBandwidth"));
     {const auto [minimum,maximum]=demodBandwidthRange(DemodMode::CW);cwBandwidth_->setRange(minimum,maximum);}
     cwBandwidth_->setSingleStep(50);cwBandwidth_->setSuffix(tr(" Hz"));cwBandwidth_->setValue(500);
-    amLayout->addRow(tr("CW bandwidth"),cwBandwidth_);
+    cwBandwidth_->setKeyboardTracking(false);
+    addDemodRow(tr("CW bandwidth"),cwBandwidth_);
     cwPitch_=new QSpinBox(amGroup);cwPitch_->setObjectName(QStringLiteral("cwPitch"));cwPitch_->setRange(cwPitchMinimum,cwPitchMaximum);cwPitch_->setSingleStep(10);cwPitch_->setSuffix(tr(" Hz"));cwPitch_->setValue(std::clamp(QSettings().value(QStringLiteral("demod/cwPitch"),800).toInt(),cwPitchMinimum,cwPitchMaximum));
-    amLayout->addRow(tr("CW sidetone"),cwPitch_);
+    addDemodRow(tr("CW sidetone"),cwPitch_);
     connect(cwPitch_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int value){QSettings().setValue(QStringLiteral("demod/cwPitch"),value);if(worker_)worker_->setCwPitch(value);});
     demodLayout_=amLayout;
     fmDeemphasis_=new QComboBox(amGroup);
     fmDeemphasis_->setObjectName(QStringLiteral("fmDeemphasis"));
     fmDeemphasis_->addItem(tr("50 µs"),50); fmDeemphasis_->addItem(tr("75 µs"),75);
-    amLayout->addRow(tr("FM de-emphasis"),fmDeemphasis_);
+    addDemodRow(tr("FM de-emphasis"),fmDeemphasis_);
     connect(fmDeemphasis_,&QComboBox::activated,this,[this] {
         if(demodRunning_ && isFm(configuredMode_)) {
             Command command{Operation::SetFmDeemphasis,0,{},{}};
@@ -979,24 +1095,52 @@ MainWindow::MainWindow() {
     ecssSideband_->addItem(QStringLiteral("DSB"),static_cast<int>(EcssSideband::Both));
     ecssSideband_->addItem(QStringLiteral("USB"),static_cast<int>(EcssSideband::Upper));
     ecssSideband_->addItem(QStringLiteral("LSB"),static_cast<int>(EcssSideband::Lower));
-    amLayout->addRow(tr("ECSS sideband"),ecssSideband_);
-    connect(ecssSideband_, &QComboBox::activated,this,[this] {
+    ecssSideband_->hide();
+    ecssSidebandGroup_=new QWidget(amGroup);ecssSidebandGroup_->setObjectName(QStringLiteral("ecssSidebandGroup"));
+    ecssSidebandGroup_->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Fixed);
+    auto* ecssSidebandLayout=new QFormLayout(ecssSidebandGroup_);
+    ecssSidebandLayout->setContentsMargins(0,0,0,0);ecssSidebandLayout->setVerticalSpacing(3);
+    ecssSidebandLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    ecssSidebandLayout->setLabelAlignment(Qt::AlignVCenter);
+    ecssSidebandRow_=new QWidget(ecssSidebandGroup_);ecssSidebandRow_->setObjectName(QStringLiteral("ecssSidebandRow"));
+    ecssSidebandRow_->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Fixed);
+    auto* ecssButtonsLayout=new QHBoxLayout(ecssSidebandRow_);ecssButtonsLayout->setContentsMargins(0,0,0,0);ecssButtonsLayout->setSpacing(4);
+    auto* ecssButtons=new QButtonGroup(ecssSidebandRow_);
+    for(int i=0;i<ecssSideband_->count();++i) {
+        auto* button=new SidebandButton(ecssSideband_->itemText(i),ecssSidebandRow_);button->setCheckable(true);
+        button->setObjectName(QStringLiteral("ecss%1Button").arg(ecssSideband_->itemText(i)));
+        ecssButtons->addButton(button,i);ecssButtonsLayout->addWidget(button,1);
+    }
+    ecssButtons->button(ecssSideband_->currentIndex())->setChecked(true);
+    ecssSidebandLayout->addRow(tr("Sideband"),ecssSidebandRow_);centerFormFields(ecssSidebandLayout);
+    amLayout->addRow(ecssSidebandGroup_);
+    connect(ecssButtons,&QButtonGroup::idClicked,this,[this](int index) {
+        ecssSideband_->setCurrentIndex(index);
         if(demodRunning_ && configuredMode_==DemodMode::ECSS) {
             Command command{Operation::SetEcssSideband,0,{},{}};
             command.ecssSideband=static_cast<EcssSideband>(ecssSideband_->currentData().toInt());
             send(std::move(command));
         }
     });
-    connect(ecssSideband_,&QComboBox::currentIndexChanged,this,[this] {
+    connect(ecssSideband_,&QComboBox::currentIndexChanged,this,[this,ecssButtons](int index) {
+        if(auto* button=ecssButtons->button(index))button->setChecked(true);
         if(amBandwidth_ && !demodRunning_) updateSpectrumPassband();
     });
-    amBandwidth_ = new QComboBox(amGroup);
+    auto* bandwidthGroup=new CompactFormGroup(amGroup);bandwidthGroup->setObjectName(QStringLiteral("demodBandwidthGroup"));
+    auto bandwidthPolicy=QSizePolicy(QSizePolicy::Preferred,QSizePolicy::Preferred);
+    bandwidthPolicy.setHeightForWidth(true);bandwidthGroup->setSizePolicy(bandwidthPolicy);
+    auto* bandwidthLayout=new QFormLayout(bandwidthGroup);bandwidthLayout->setObjectName(QStringLiteral("demodBandwidthForm"));
+    bandwidthLayout->setContentsMargins(0,0,0,0);bandwidthLayout->setVerticalSpacing(3);
+    bandwidthLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    bandwidthLayout->setFieldGrowthPolicy(amLayout->fieldGrowthPolicy());
+    amBandwidth_ = new QComboBox(bandwidthGroup);
     amBandwidth_->setObjectName(QStringLiteral("amBandwidth"));
     for(int bw : demodBandwidthPresets(DemodMode::AM))
         amBandwidth_->addItem(tr("%1 kHz").arg(bw/1000),bw);
     amBandwidth_->setCurrentIndex(amBandwidth_->findData(defaultAmBandwidthHz));
-    bandwidthLabel_=new QLabel(tr("RF bandwidth"),amGroup);
-    amLayout->addRow(bandwidthLabel_,amBandwidth_);
+    bandwidthLabel_=new QLabel(tr("RF bandwidth"),bandwidthGroup);
+    bandwidthLayout->addRow(bandwidthLabel_,amBandwidth_);centerFormFields(bandwidthLayout);
+    amLayout->addRow(bandwidthGroup);
     const auto changeMode=[this](DemodMode mode) {
         if(mode==configuredMode_) return;
         setConfiguredMode(mode);
@@ -1011,7 +1155,8 @@ MainWindow::MainWindow() {
     connect(wfmVariant_,&QComboBox::activated,this,[this,changeMode] {
         changeMode(static_cast<DemodMode>(wfmVariant_->currentData().toInt()));
     });
-    connect(ssbVariant_,&QComboBox::activated,this,[this,changeMode] {
+    connect(ssbButtons,&QButtonGroup::idClicked,this,[this,changeMode](int index) {
+        ssbVariant_->setCurrentIndex(index);
         changeMode(static_cast<DemodMode>(ssbVariant_->currentData().toInt()));
     });
     auto* audioGroup=new QGroupBox(tr("AF output"),controls);
@@ -1033,6 +1178,7 @@ MainWindow::MainWindow() {
     auto* afFilterDialog=new QDialog(this);afFilterDialog->setObjectName(QStringLiteral("afFilterDialog"));
     afFilterDialog->setWindowTitle(tr("AF filter settings"));afFilterDialog->resize(500,200);
     auto* afFilterLayout=new QFormLayout(afFilterDialog);
+    afFilterLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
     afFilterMode_=new QLabel(afFilterDialog);afFilterMode_->setObjectName(QStringLiteral("afFilterMode"));afFilterLayout->addRow(afFilterMode_);
     afFilterEnabled_=new QCheckBox(tr("Enable AF filter"),afFilterDialog);afFilterEnabled_->setObjectName(QStringLiteral("afFilterEnabled"));
     afFilterType_=new QComboBox(afFilterDialog);afFilterType_->setObjectName(QStringLiteral("afFilterType"));
@@ -1080,31 +1226,39 @@ MainWindow::MainWindow() {
             send(std::move(command));
         }
     });
-    connect(cwBandwidth_,&QSpinBox::editingFinished,this,[this]{
-        if(busy_ || configuredMode_!=DemodMode::CW)return;
+    demodBandwidthTimer_=new QTimer(this);demodBandwidthTimer_->setObjectName(QStringLiteral("demodBandwidthApplyTimer"));demodBandwidthTimer_->setSingleShot(true);demodBandwidthTimer_->setInterval(250);
+    connect(demodBandwidthTimer_,&QTimer::timeout,this,&MainWindow::applyPendingDemodBandwidth);
+    connect(cwBandwidth_,qOverload<int>(&QSpinBox::valueChanged),this,[this]{
+        if(configuredMode_!=DemodMode::CW)return;
         const int width=cwBandwidth_->value();
         {const QSignalBlocker block(amBandwidth_);amBandwidth_->setCurrentIndex(bandwidthIndex(amBandwidth_,width,tr("%1 kHz").arg(fixedDecimal(width/1000.0))));}
-        if(demodRunning_){Command command{Operation::SetDemodBandwidth,0,{},{}};command.bandwidthHz=width;send(std::move(command));}
-        else updateSpectrumPassband();
+        scheduleDemodBandwidth();
     });
-    const auto applySsbCut=[this]{
-        if(busy_ || !isSsb(configuredMode_))return;
-        if(demodRunning_) {Command command{Operation::SetDemodBandwidth,0,{},{}};command.bandwidthHz=amBandwidth_->currentData().toDouble();command.ssbLowCut=ssbLowCut_->value();send(std::move(command));}
-        else updateSpectrumPassband();
-    };
-    connect(ssbLowCut_,&QSpinBox::editingFinished,this,applySsbCut);
-    connect(ssbHighCut_,&QSpinBox::editingFinished,this,applySsbCut);
     connect(ssbLowCut_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int low){
         if(!isSsb(configuredMode_))return;
         const auto [minimum,maximum]=demodBandwidthRange(DemodMode::USB);
         const int high=std::clamp(ssbHighCut_->value(),low+minimum,low+maximum);
         updateSsbCutWidth(high-low);
+        scheduleDemodBandwidth();
     });
     connect(ssbHighCut_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int high){
-        if(isSsb(configuredMode_))updateSsbCutWidth(high-ssbLowCut_->value());
+        if(isSsb(configuredMode_)) {updateSsbCutWidth(high-ssbLowCut_->value());scheduleDemodBandwidth();}
     });
+    const auto applyTypedBandwidth=[this](QSpinBox* spin,bool cw) {
+        auto* edit=spin->findChild<QLineEdit*>();
+        auto* timer=new QTimer(spin);timer->setSingleShot(true);timer->setInterval(300);
+        connect(edit,&QLineEdit::textEdited,this,[this,timer]{demodBandwidthTextEditing_=true;timer->start();});
+        connect(timer,&QTimer::timeout,this,[this,spin,edit,cw] {
+            if((cw?configuredMode_==DemodMode::CW:isSsb(configuredMode_)) && edit->hasAcceptableInput()) {
+                demodBandwidthTextEditing_=false;spin->interpretText();
+            }
+        });
+        connect(spin,&QSpinBox::editingFinished,this,[this,timer]{timer->stop();demodBandwidthTextEditing_=false;});
+    };
+    applyTypedBandwidth(ssbLowCut_,false);applyTypedBandwidth(ssbHighCut_,false);applyTypedBandwidth(cwBandwidth_,true);
     connect(spectrumWidget_,&SpectrumWidget::passbandEdited,this,[this](int bandwidth,int lowCut){
         if(busy_)return;
+        demodBandwidthTimer_->stop();pendingDemodBandwidth_.reset();
         {const QSignalBlocker a(amBandwidth_),b(ssbLowCut_);const int i=bandwidthIndex(amBandwidth_,bandwidth,tr("%1 kHz").arg(fixedDecimal(bandwidth/1000.0)));amBandwidth_->setCurrentIndex(i);ssbLowCut_->setValue(lowCut);}
         if(configuredMode_==DemodMode::CW){const QSignalBlocker block(cwBandwidth_);cwBandwidth_->setValue(bandwidth);}
         syncSsbCutControls();
@@ -1123,7 +1277,7 @@ MainWindow::MainWindow() {
     dspAgc_->addItem(tr("Slow"),static_cast<int>(DspAgcMode::Slow));
     dspAgc_->setCurrentIndex(dspAgc_->findData(static_cast<int>(savedDspAgc(configuredMode_))));
     dspAgc_->setToolTip(tr("AM and ECSS use carrier-controlled audio gain; other modes use audio-level AGC. Independent of hardware AGC and AF volume."));
-    amLayout->addRow(tr("DSP AGC"),dspAgc_);
+    addDemodRow(tr("AGC"),dspAgc_);
     connect(dspAgc_,&QComboBox::currentIndexChanged,this,[this] {
         const auto mode=static_cast<DspAgcMode>(dspAgc_->currentData().toInt());
         QSettings().setValue(dspAgcKey(configuredMode_),static_cast<int>(mode));
@@ -1150,27 +1304,32 @@ MainWindow::MainWindow() {
     auto* sqlRow=new QHBoxLayout;
     sqlRow->addWidget(squelch_,1); sqlRow->addWidget(sqlValue);
     sqlRow->setObjectName(QStringLiteral("squelchRowLayout"));centerRowContents(sqlRow);
-    squelchRow_=new QWidget(amGroup);
+    squelchRow_=new QWidget(amGroup);squelchRow_->setObjectName(QStringLiteral("squelchRow"));
     sqlRow->setContentsMargins(0,0,0,0);
     squelchRow_->setLayout(sqlRow);
-    amLayout->addRow(tr("Squelch"),squelchRow_);
+    addDemodRow(tr("Squelch"),squelchRow_);
     connect(squelch_,&QSlider::valueChanged,this,[this,sqlValue](int value) {
         sqlValue->setText(value==0?tr("Off"):QStringLiteral("%1 dBFS").arg(value-100));
         if(worker_) worker_->setSquelch(value/100.0);
     });
-    auto* amButtons = new QVBoxLayout;
-    startDemod_ = new WrappingButton(tr("Start demodulation"),amGroup);
+    auto* amButtonRow=new QWidget(amGroup);
+    auto* amButtons = new QHBoxLayout(amButtonRow);amButtons->setContentsMargins(0,0,0,0);amButtons->setSpacing(4);
+    startDemod_ = new WrappingButton(tr("Start"),amGroup);
     startDemod_->setObjectName(QStringLiteral("startDemodButton"));
-    stopDemod_ = new WrappingButton(tr("Stop demodulation"),amGroup);
+    startDemod_->setAccessibleName(tr("Start demodulation"));
+    stopDemod_ = new WrappingButton(tr("Stop"),amGroup);
     stopDemod_->setObjectName(QStringLiteral("stopDemodButton"));
-    amButtons->addWidget(startDemod_); amButtons->addWidget(stopDemod_);
+    stopDemod_->setAccessibleName(tr("Stop demodulation"));
+    amButtons->addWidget(startDemod_,1);amButtons->addWidget(stopDemod_,1);centerRowContents(amButtons);
     demodSummary_=new QLabel(tr("Demodulation stopped"),amGroup);
     demodSummary_->setObjectName(QStringLiteral("demodSummary"));
     demodSummary_->setWordWrap(true);
     demodSummary_->setTextFormat(Qt::PlainText);
     demodSummary_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     demodSummary_->setMinimumHeight(2*demodSummary_->fontMetrics().lineSpacing());
-    amLayout->addRow(amButtons);
+    auto* demodActionLabel=new QLabel(QCoreApplication::translate("DemodControls","Demodulation"),amGroup);
+    demodActionLabel->setObjectName(QStringLiteral("demodActionLabel"));
+    addDemodField(demodActionLabel,amButtonRow);
     amLayout->addRow(demodSummary_);
     centerFormFields(amLayout);centerFormFields(audioLayout);
     // Measure size hints in a hidden mirror; the active controls are untouched.
@@ -1192,19 +1351,19 @@ MainWindow::MainWindow() {
         else mirrorLayout->addRow(fieldProxy);
         sizingRows.emplace_back(fieldProxy,field->widget());
     }
-    amGroup->refreshMeasurement=[amGroup,wfmMirror,mirrorLayout,sizingRows,this] {
+    amGroup->refreshMeasurement=[amGroup,wfmMirror,mirrorLayout,sizingRows,bandwidthGroup,this] {
         demodSummary_->setMinimumHeight(2*demodSummary_->fontMetrics().lineSpacing());
         wfmMirror->setFont(amGroup->font());
         const int width=std::max(1,amGroup->width());int desired=0;
         for(const auto mode:{DemodMode::AM,DemodMode::ECSS,DemodMode::USB,DemodMode::CW,DemodMode::NBFM,DemodMode::BroadcastFmStereo}) {
             for(const auto& [proxy,widget]:sizingRows) {
                 bool visible=true;
-                if(widget==wfmVariant_ || widget==fmDeemphasis_)visible=isFm(mode);
-                else if(widget==ssbVariant_ || widget==ssbLowCut_ || widget==ssbHighCut_)visible=isSsb(mode);
-                else if(widget==cwBandwidth_ || widget==cwPitch_)visible=mode==DemodMode::CW;
-                else if(widget==ecssSideband_)visible=mode==DemodMode::ECSS;
-                else if(widget==squelchRow_)visible=mode==DemodMode::NBFM;
-                else if(widget==amBandwidth_)visible=!isSsb(mode) && mode!=DemodMode::CW;
+                if(widget==wfmVariant_->parentWidget() || widget==fmDeemphasis_->parentWidget())visible=isFm(mode);
+                else if(widget==ssbSidebandRow_->parentWidget() || widget==ssbLowCut_->parentWidget() || widget==ssbHighCut_->parentWidget())visible=isSsb(mode);
+                else if(widget==cwBandwidth_->parentWidget() || widget==cwPitch_->parentWidget())visible=mode==DemodMode::CW;
+                else if(widget==ecssSidebandGroup_)visible=mode==DemodMode::ECSS;
+                else if(widget==squelchRow_->parentWidget())visible=mode==DemodMode::NBFM;
+                else if(widget==bandwidthGroup)visible=!isSsb(mode) && mode!=DemodMode::CW;
                 mirrorLayout->setRowVisible(proxy,visible);
             }
             mirrorLayout->invalidate();wfmMirror->updateGeometry();
@@ -1214,6 +1373,7 @@ MainWindow::MainWindow() {
         }
         if(desired>0 && desired!=amGroup->minimumHeight())amGroup->setMinimumHeight(desired);
     };
+    bandwidthGroup->heightChanged=[amGroup]{amGroup->scheduleMeasurement();};
     amGroup->scheduleMeasurement();
     controlLayout->addWidget(amGroup);
     controlLayout->addWidget(audioGroup);
@@ -1226,35 +1386,64 @@ MainWindow::MainWindow() {
     auto* demodFftPanel=new QWidget(controls);demodFftPanel->setObjectName(QStringLiteral("demodFftPanel"));
     auto* demodFftLayout=new QVBoxLayout(demodFftPanel);demodFftLayout->setContentsMargins(0,0,0,0);
     auto* demodFft=new DemodSpectrumView(demodFftPanel);demodFftLayout->addWidget(demodFft);
-    auto* demodFftOptions=new QHBoxLayout;
-    auto* demodFftDc=new QCheckBox(tr("Remove DC"),demodFftPanel);demodFftDc->setObjectName(QStringLiteral("demodFftDc"));
+    auto* demodFftOptions=new CompactFormGroup(demodFftPanel);demodFftOptions->setObjectName(QStringLiteral("demodFftOptions"));
+    auto* demodFftOptionsLayout=new QFormLayout(demodFftOptions);
+    demodFftOptionsLayout->setContentsMargins(0,0,0,0);demodFftOptionsLayout->setVerticalSpacing(3);
+    demodFftOptionsLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);demodFftOptionsLayout->setLabelAlignment(Qt::AlignVCenter);
+    auto* demodFftDc=new QCheckBox(tr("Remove DC"),demodFftOptions);demodFftDc->setObjectName(QStringLiteral("demodFftDc"));
     demodFftDc->setToolTip(tr("Remove the mean from each FFT frame only; the received signal and recording are unchanged."));
     demodFftDc->setChecked(QSettings().value(QStringLiteral("demodFft/removeDc"),false).toBool());
-    auto* demodFftLimit=new QComboBox(demodFftPanel);demodFftLimit->setObjectName(QStringLiteral("demodFftLimit"));
-    for(int limit:{16000,24000,60000,100000})demodFftLimit->addItem(tr("%1 kHz").arg(limit/1000),limit);
+    auto* demodFftLimit=new ContentSizedComboBox(demodFftOptions);demodFftLimit->setObjectName(QStringLiteral("demodFftLimit"));
+    for(int limit:wfmSpectrumLimits)demodFftLimit->addItem(tr("%1 kHz").arg(limit/1000),limit);
+    demodFftLimit->updateContentWidth();
     const int savedLimit=demodFftLimit->findData(QSettings().value(QStringLiteral("demodFft/wfmMaxHz"),16000));
     demodFftLimit->setCurrentIndex(savedLimit>=0?savedLimit:0);
-    demodFftOptions->addWidget(demodFftDc);demodFftOptions->addStretch();demodFftOptions->addWidget(demodFftLimit);
-    demodFftLayout->addLayout(demodFftOptions);demodFftPanel->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);controlLayout->addWidget(demodFftPanel,1);
+    demodFftOptionsLayout->addRow(demodFftDc,demodFftLimit);
+    demodFftOptionsLayout->setAlignment(demodFftDc,Qt::AlignVCenter);
+    demodFftOptionsLayout->setAlignment(demodFftLimit,Qt::AlignVCenter);
+    demodFftLayout->addWidget(demodFftOptions);demodFftPanel->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);controlLayout->addWidget(demodFftPanel,1);
     connect(demodFftLimit,&QComboBox::currentIndexChanged,this,[demodFftLimit]{QSettings().setValue(QStringLiteral("demodFft/wfmMaxHz"),demodFftLimit->currentData());});
     auto* demodWindow=new QDialog(this);demodWindow->setObjectName(QStringLiteral("demodSpectrumWindow"));
     demodWindow->setWindowTitle(tr("Demodulated signal spectrum"));demodWindow->resize(960,420);
     auto* demodWindowLayout=new QVBoxLayout(demodWindow);
     auto* demodWindowPlot=new DemodSpectrumView(demodWindow,true);demodWindowPlot->setObjectName(QStringLiteral("demodFftWindowPlot"));
     demodWindowLayout->addWidget(demodWindowPlot,1);
-    auto* demodWindowOptions=new QHBoxLayout;
+    auto* demodWindowOptions=new QFormLayout;
+    demodWindowOptions->setObjectName(QStringLiteral("demodWindowOptions"));
+    demodWindowOptions->setContentsMargins(0,0,0,0);
+    demodWindowOptions->setRowWrapPolicy(QFormLayout::WrapLongRows);
     auto* demodWindowDc=new QCheckBox(tr("Remove DC"),demodWindow);demodWindowDc->setObjectName(QStringLiteral("demodFftWindowDc"));
     demodWindowDc->setToolTip(demodFftDc->toolTip());demodWindowDc->setChecked(demodFftDc->isChecked());
-    auto* demodWindowLimit=new QComboBox(demodWindow);demodWindowLimit->setObjectName(QStringLiteral("demodFftWindowLimit"));
-    for(int limit:{3000,6000,12000})if(limit<=afRate/2.0)demodWindowLimit->addItem(tr("%1 kHz").arg(limit/1000),limit);
-    demodWindowLimit->addItem(tr("AF Nyquist (%1 kHz)").arg(QString::number(afRate/2000.0,'g',5)),0);
-    const int savedWindowLimit=demodWindowLimit->findData(QSettings().value(QStringLiteral("demodFftWindow/maxHz"),0));
-    demodWindowLimit->setCurrentIndex(savedWindowLimit>=0?savedWindowLimit:demodWindowLimit->count()-1);
+    auto* demodWindowLimit=new ContentSizedComboBox(demodWindow);demodWindowLimit->setObjectName(QStringLiteral("demodFftWindowLimit"));
+    const auto updateWindowLimits=[this,demodWindowLimit] {
+        const bool wfm=isFm(configuredMode_);
+        const auto currentMode=demodWindowLimit->property("wfmLimits");
+        if(currentMode.isValid() && currentMode.toBool()==wfm)return;
+        const QSignalBlocker block(demodWindowLimit);
+        demodWindowLimit->clear();
+        if(wfm) {
+            for(int limit:wfmSpectrumLimits)demodWindowLimit->addItem(tr("%1 kHz").arg(limit/1000),limit);
+        } else {
+            for(int limit:{3000,6000,12000})if(limit<=afRate/2.0)demodWindowLimit->addItem(tr("%1 kHz").arg(limit/1000),limit);
+            demodWindowLimit->addItem(tr("AF Nyquist (%1 kHz)").arg(QString::number(afRate/2000.0,'g',5)),0);
+        }
+        const auto key=wfm?QStringLiteral("demodFftWindow/wfmMaxHz"):QStringLiteral("demodFftWindow/maxHz");
+        const int fallback=wfm?16000:0;
+        const int saved=demodWindowLimit->findData(QSettings().value(key,fallback));
+        demodWindowLimit->setCurrentIndex(saved>=0?saved:demodWindowLimit->findData(fallback));
+        demodWindowLimit->setProperty("wfmLimits",wfm);
+        demodWindowLimit->updateContentWidth();
+    };
+    updateWindowLimits();
     auto* demodWindowLimitLabel=new QLabel(tr("Maximum frequency:"),demodWindow);demodWindowLimitLabel->setBuddy(demodWindowLimit);
-    demodWindowOptions->addWidget(demodWindowDc);demodWindowOptions->addStretch();
-    demodWindowOptions->addWidget(demodWindowLimitLabel);demodWindowOptions->addWidget(demodWindowLimit);
+    auto* demodWindowLimitRow=new QHBoxLayout;
+    demodWindowLimitRow->addStretch();demodWindowLimitRow->addWidget(demodWindowLimitLabel);demodWindowLimitRow->addWidget(demodWindowLimit);
+    demodWindowOptions->addRow(demodWindowDc,demodWindowLimitRow);
     demodWindowLayout->addLayout(demodWindowOptions);
-    connect(demodWindowLimit,&QComboBox::currentIndexChanged,this,[demodWindowLimit] {QSettings().setValue(QStringLiteral("demodFftWindow/maxHz"),demodWindowLimit->currentData());});
+    connect(demodWindowLimit,&QComboBox::currentIndexChanged,this,[demodWindowLimit] {
+        const auto key=demodWindowLimit->property("wfmLimits").toBool()?QStringLiteral("demodFftWindow/wfmMaxHz"):QStringLiteral("demodFftWindow/maxHz");
+        QSettings().setValue(key,demodWindowLimit->currentData());
+    });
     connect(demodWindowDc,&QCheckBox::toggled,demodFftDc,&QCheckBox::setChecked);
     connect(demodFftDc,&QCheckBox::toggled,demodWindowDc,&QCheckBox::setChecked);
     auto* demodWindowAction=viewMenu->addAction(tr("Demodulated signal spectrum"));
@@ -1399,7 +1588,8 @@ MainWindow::MainWindow() {
     worker_->setDemodSpectrumDcRemoval(demodFftDc->isChecked());
     worker_->setDemodSpectrumEnabled(demodFftToggle->isChecked() || demodWindowAction->isChecked());
     auto* demodFftTimer=new QTimer(this);
-    connect(demodFftTimer,&QTimer::timeout,this,[this,demodFft,demodFftToggle,demodFftLimit,demodWindowAction,demodWindowPlot,demodWindowLimit] {
+    connect(demodFftTimer,&QTimer::timeout,this,[this,demodFft,demodFftToggle,demodFftLimit,demodWindowAction,demodWindowPlot,demodWindowLimit,updateWindowLimits] {
+        updateWindowLimits();
         if(!demodFftToggle->isChecked() && !demodWindowAction->isChecked())return;
         const AfFilterConfig filter{afFilterEnabled_->isChecked(),afFilterLow_->value(),afFilterHigh_->value(),static_cast<AfFilterType>(afFilterType_->currentData().toInt())};
         demodFftLimit->setVisible(isFm(configuredMode_));
@@ -1646,6 +1836,12 @@ void MainWindow::send(Command command) {
         }
         if(command.operation==Operation::SetDemodBandwidth) {command.mode=configuredMode_;command.ecssSideband=static_cast<EcssSideband>(ecssSideband_->currentData().toInt());command.ssbLowCut=ssbLowCut_->value();}
     }
+    if(command.operation==Operation::Write) {
+        auto* focused=qobject_cast<QSlider*>(QApplication::focusWidget());
+        const QString restore=focused && scroll_->isAncestorOf(focused) && focused->objectName()==q(command.id)
+            ?focused->objectName():QString{};
+        scroll_->setProperty("pendingGainSliderFocus",restore);
+    }
     // ADC-relative reference is not valid after hardware settings change.
     if(command.operation==Operation::Open ||
        command.operation==Operation::Close || command.operation==Operation::SelectChannel ||
@@ -1693,23 +1889,24 @@ void MainWindow::refreshControls() {
     scanAudio_->setEnabled(!busy_);
     amBandwidth_->setEnabled(!busy_);
     for(auto* button:modeButtons_->buttons()) button->setEnabled(!busy_);
-    demodLayout_->setRowVisible(wfmVariant_,isFm(configuredMode_));
-    demodLayout_->setRowVisible(ssbVariant_,isSsb(configuredMode_));
-    demodLayout_->setRowVisible(ssbLowCut_,isSsb(configuredMode_));
-    demodLayout_->setRowVisible(ssbHighCut_,isSsb(configuredMode_));
-    demodLayout_->setRowVisible(amBandwidth_,!isSsb(configuredMode_) && configuredMode_!=DemodMode::CW);
-    demodLayout_->setRowVisible(cwBandwidth_,configuredMode_==DemodMode::CW);
-    demodLayout_->setRowVisible(cwPitch_,configuredMode_==DemodMode::CW);
-    demodLayout_->setRowVisible(fmDeemphasis_,isFm(configuredMode_));
-    demodLayout_->setRowVisible(ecssSideband_,configuredMode_==DemodMode::ECSS);
-    demodLayout_->setRowVisible(squelchRow_,configuredMode_==DemodMode::NBFM);
+    demodLayout_->setRowVisible(wfmVariant_->parentWidget(),isFm(configuredMode_));
+    demodLayout_->setRowVisible(ssbSidebandRow_->parentWidget(),isSsb(configuredMode_));
+    demodLayout_->setRowVisible(ssbLowCut_->parentWidget(),isSsb(configuredMode_));
+    demodLayout_->setRowVisible(ssbHighCut_->parentWidget(),isSsb(configuredMode_));
+    demodLayout_->setRowVisible(amBandwidth_->parentWidget(),!isSsb(configuredMode_) && configuredMode_!=DemodMode::CW);
+    demodLayout_->setRowVisible(cwBandwidth_->parentWidget(),configuredMode_==DemodMode::CW);
+    demodLayout_->setRowVisible(cwPitch_->parentWidget(),configuredMode_==DemodMode::CW);
+    demodLayout_->setRowVisible(fmDeemphasis_->parentWidget(),isFm(configuredMode_));
+    demodLayout_->setRowVisible(ecssSidebandGroup_,configuredMode_==DemodMode::ECSS);
+    demodLayout_->setRowVisible(squelchRow_->parentWidget(),configuredMode_==DemodMode::NBFM);
     wfmVariant_->setEnabled(!busy_);
-    ssbVariant_->setEnabled(!busy_);
-    ssbLowCut_->setEnabled(!busy_);
-    ssbHighCut_->setEnabled(!busy_);
-    cwBandwidth_->setEnabled(!busy_);cwPitch_->setEnabled(!busy_);
+    ssbSidebandRow_->setEnabled(!busy_);
+    const bool bandwidthEditable=!busy_ || pendingOperation_==Operation::SetDemodBandwidth;
+    ssbLowCut_->setEnabled(bandwidthEditable);
+    ssbHighCut_->setEnabled(bandwidthEditable);
+    cwBandwidth_->setEnabled(bandwidthEditable);cwPitch_->setEnabled(!busy_);
     spectrumWidget_->setPassbandEditingEnabled(!busy_ && opened_);
-    ecssSideband_->setEnabled(!busy_ && configuredMode_==DemodMode::ECSS);
+    ecssSidebandRow_->setEnabled(!busy_ && configuredMode_==DemodMode::ECSS);
     bandwidthLabel_->setText(configuredMode_==DemodMode::ECSS?tr("RF bandwidth (DSB equivalent)"):tr("RF bandwidth"));
     fmDeemphasis_->setEnabled(!busy_ && isFm(configuredMode_));
     volume_->setEnabled(!busy_);
@@ -1754,6 +1951,19 @@ void MainWindow::updateSsbCutWidth(int width) {
     syncSsbCutControls();
     if(!demodRunning_)updateSpectrumPassband();
 }
+void MainWindow::scheduleDemodBandwidth() {
+    if(!demodRunning_ && !busy_) {updateSpectrumPassband();return;}
+    pendingDemodBandwidth_=PendingDemodBandwidth{configuredMode_,amBandwidth_->currentData().toInt(),ssbLowCut_->value()};
+    demodBandwidthTimer_->start();
+}
+void MainWindow::applyPendingDemodBandwidth() {
+    if(!pendingDemodBandwidth_ || busy_)return;
+    const auto pending=std::exchange(pendingDemodBandwidth_,std::nullopt);
+    if(!demodRunning_ || pending->mode!=configuredMode_)return;
+    Command command{Operation::SetDemodBandwidth,0,{},{}};
+    command.bandwidthHz=pending->width;command.ssbLowCut=pending->lowCut;
+    send(std::move(command));
+}
 Command MainWindow::demodCommand(DemodMode mode,double bandwidth) const {
     Command command{Operation::StartDemod,0,{},audioSink_->currentData().toString().toStdString()};
     command.bandwidthHz=bandwidth; command.mode=mode;
@@ -1773,6 +1983,9 @@ void MainWindow::setConfiguredMode(DemodMode mode) {
     if(isFm(mode)) wfmVariant_->setCurrentIndex(wfmVariant_->findData(static_cast<int>(mode)));
     if(isSsb(mode)) ssbVariant_->setCurrentIndex(ssbVariant_->findData(static_cast<int>(mode)));
     if(mode==configuredMode_) return;
+    if(demodBandwidthTimer_)demodBandwidthTimer_->stop();
+    pendingDemodBandwidth_.reset();
+    demodBandwidthTextEditing_=false;
     if(isFm(configuredMode_)) lastFmBandwidth_=amBandwidth_->currentData().toInt();
     else if(isSsb(configuredMode_)) lastSsbBandwidth_=amBandwidth_->currentData().toInt();
     else if(configuredMode_==DemodMode::NBFM) lastNbfmBandwidth_=amBandwidth_->currentData().toInt();
@@ -2034,7 +2247,7 @@ void MainWindow::renderTuning(const std::optional<TuningState>& state) {
     tuningDetails_->setText(details);
 }
 void MainWindow::receive(Reply reply) {
-    const auto operation=std::exchange(pendingOperation_,std::nullopt);
+    const auto operation=pendingOperation_;
     const auto bandQsy=std::exchange(pendingBandQsy_,std::nullopt);
     const auto bookmarkTune=std::exchange(pendingBookmarkTune_,std::nullopt);
     canResumeReceiver_=reply.canResumeReceiver;
@@ -2055,9 +2268,10 @@ void MainWindow::receive(Reply reply) {
     devices_->clear();
     for (const auto& device : reply.devices) devices_->addItem(q(device.label));
     if (selected >= 0 && selected < devices_->count()) devices_->setCurrentIndex(selected);
-    if(reply.ssbLowCut) {const QSignalBlocker block(ssbLowCut_);ssbLowCut_->setValue(static_cast<int>(*reply.ssbLowCut));}
-    if(reply.ecssSideband) {const QSignalBlocker block(ecssSideband_);ecssSideband_->setCurrentIndex(ecssSideband_->findData(static_cast<int>(*reply.ecssSideband)));}
-    if(reply.demodMode && reply.demodBandwidthHz) selectDemod(*reply.demodMode,static_cast<int>(*reply.demodBandwidthHz));
+    const bool newerBandwidth=demodBandwidthTextEditing_ || (pendingDemodBandwidth_ && pendingDemodBandwidth_->mode==configuredMode_);
+    if(reply.ssbLowCut && !newerBandwidth) {const QSignalBlocker block(ssbLowCut_);ssbLowCut_->setValue(static_cast<int>(*reply.ssbLowCut));}
+    if(reply.ecssSideband)ecssSideband_->setCurrentIndex(ecssSideband_->findData(static_cast<int>(*reply.ecssSideband)));
+    if(reply.demodMode && reply.demodBandwidthHz && !newerBandwidth)selectDemod(*reply.demodMode,static_cast<int>(*reply.demodBandwidthHz));
     if(reply.fmDeemphasisUs) {
         const int index=fmDeemphasis_->findData(static_cast<int>(*reply.fmDeemphasisUs));
         if(index>=0) fmDeemphasis_->setCurrentIndex(index);
@@ -2071,13 +2285,22 @@ void MainWindow::receive(Reply reply) {
     attachedProfileId_=opened_?q(reply.profileId):QString{};
     renderSettings(reply.device);
     renderTuning(reply.tuning);
-    busy_ = false;
+    busy_ = false;pendingOperation_.reset();
     if(!reply.error.empty() && operation && (*operation==Operation::StartRecording || *operation==Operation::StopRecording || *operation==Operation::StartAudioRecording || *operation==Operation::StopAudioRecording)) {
         const bool audio=*operation==Operation::StartAudioRecording || *operation==Operation::StopAudioRecording;
         if(*operation==Operation::StartRecording || *operation==Operation::StartAudioRecording) (audio?audioDetails_:iqDetails_).startFailed=true;
         showRecordingError(audio,translateBackendMessage(q(reply.error)));
     }
     renderStreamStatus(); refreshControls();
+    if(operation && *operation==Operation::Write) {
+        const QString name=scroll_->property("pendingGainSliderFocus").toString();
+        scroll_->setProperty("pendingGainSliderFocus",QVariant());
+        const auto* focus=QApplication::focusWidget();
+        const bool noOtherFocus=!focus || focus==deviceDock_ || focus==scroll_ || focus==scroll_->viewport();
+        if(!name.isEmpty() && deviceDock_->isVisible() && deviceDock_->isActiveWindow() && noOtherFocus) {
+            if(auto* slider=scroll_->findChild<QSlider*>(name);slider && slider->isEnabled())slider->setFocus(Qt::OtherFocusReason);
+        }
+    }
     QString message;
     if (!reply.error.empty()) message = tr("Error: %1").arg(translateBackendMessage(q(reply.error)));
     if (opened_) {
@@ -2129,6 +2352,7 @@ void MainWindow::receive(Reply reply) {
             mainError_->show();
         } else if(streaming_ && !demodRunning_) submitDemod();
     }
+    if(!busy_ && pendingDemodBandwidth_ && !demodBandwidthTimer_->isActive())applyPendingDemodBandwidth();
 }
 void MainWindow::renderStreamStatus() {
     if (!worker_) return;

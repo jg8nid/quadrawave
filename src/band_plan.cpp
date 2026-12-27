@@ -36,7 +36,7 @@ std::optional<qint64> integer(const QVariant& v) {
 QString text(std::optional<qint64> value) {return value?QString::number(*value):QString{};}
 std::optional<BandPlan> editOne(QWidget* parent,BandPlan b) {
     QDialog dlg(parent); dlg.setWindowTitle(QCoreApplication::translate("BandPlan","Band settings")); dlg.setObjectName(QStringLiteral("bandEditor"));
-    QVBoxLayout layout(&dlg); QFormLayout form; layout.addLayout(&form);
+    QVBoxLayout layout(&dlg); QFormLayout form; form.setRowWrapPolicy(QFormLayout::WrapLongRows); layout.addLayout(&form);
     const auto field=[&](const char* key,const QString& label,const QString& value){auto* w=new QLineEdit(value,&dlg); w->setObjectName(QString::fromLatin1(key)); form.addRow(label,w); return w;};
     auto* name=field("bandName",QCoreApplication::translate("BandPlan","Name"),b.name);
     auto* lo=field("bandLow",QCoreApplication::translate("BandPlan","Lower frequency (Hz)"),QString::number(b.lowHz));

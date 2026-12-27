@@ -114,7 +114,7 @@ bool saveBookmarks(const BookmarkStore& store) {
 }
 std::optional<Bookmark> addBookmarkDialog(QWidget* parent,const Bookmark& current,QStringList& categories) {
     QDialog dialog(parent);dialog.setObjectName("bookmarkEditor");dialog.setWindowTitle(QCoreApplication::translate("Bookmarks","Bookmark"));dialog.resize(520,dialog.sizeHint().height());
-    QVBoxLayout layout(&dialog);QFormLayout form;form.setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);layout.addLayout(&form);
+    QVBoxLayout layout(&dialog);QFormLayout form;form.setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);form.setRowWrapPolicy(QFormLayout::WrapLongRows);layout.addLayout(&form);
     QLineEdit name(current.name,&dialog);name.setObjectName("bookmarkName");form.addRow(QCoreApplication::translate("Bookmarks","Name"),&name);
     QComboBox category(&dialog);category.setObjectName("bookmarkCategory");category.setEditable(true);category.setMinimumContentsLength(24);category.setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);category.setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);category.addItem(QString{});category.addItems(categories);category.setCurrentText(current.category);form.addRow(QCoreApplication::translate("Bookmarks","Category (type to create)"),&category);
     QLineEdit frequency(QString::number(current.frequency),&dialog);frequency.setObjectName("bookmarkFrequency");
