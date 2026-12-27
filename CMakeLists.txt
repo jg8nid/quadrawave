@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 cmake_minimum_required(VERSION 3.22)
 project(Quadrawave VERSION 0.4.3 LANGUAGES CXX)
 
@@ -94,26 +97,12 @@ if(WIN32)
     set_source_files_properties(assets/quadrawave.rc PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/assets")
 endif()
 install(TARGETS quadrawave RUNTIME DESTINATION bin)
-install(FILES LICENSE COPYRIGHT DESTINATION share/doc/quadrawave)
+install(FILES LICENSE COPYRIGHT THIRD_PARTY.TXT DESTINATION share/doc/quadrawave)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES assets/quadrawave.desktop DESTINATION share/applications)
     install(FILES assets/quadrawave.png DESTINATION share/icons/hicolor/256x256/apps)
     install(FILES assets/quadrawave.svg DESTINATION share/icons/hicolor/scalable/apps)
 endif()
-# Device-specific live change policies are external, not compiled into the GUI.
-# Copy the maintained source on normal builds, or refresh it independently.
-add_custom_target(quadrawave_device_settings
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:quadrawave>"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/config/device-settings.json"
-        "$<TARGET_FILE_DIR:quadrawave>/device-settings.json"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/config/device-settings.json"
-    COMMENT "Copying device setting policies next to Quadrawave"
-    VERBATIM)
-add_dependencies(quadrawave quadrawave_device_settings)
-install(FILES config/device-settings.json DESTINATION share/quadrawave)
-
-
 # TS files are editable source files; explicitly update them with lupdate.
 # Ordinary builds compile existing catalogs without rewriting TS files.
 if(QUADRAWAVE_TRANSLATION_LANGUAGES)
@@ -194,7 +183,6 @@ if(BUILD_TESTING AND NOT QUADRAWAVE_WITH_SOAPYSDR)
     target_include_directories(quadrawave_gui_test PRIVATE src)
     target_compile_definitions(quadrawave_gui_test PRIVATE QUADRAWAVE_SIMULATION=1)
     target_link_libraries(quadrawave_gui_test PRIVATE Qt6::Widgets Qt6::Network Qt6::Test Threads::Threads quadrawave_spectrum)
-    add_dependencies(quadrawave_gui_test quadrawave_device_settings)
     if(TARGET quadrawave_translations)
         add_dependencies(quadrawave_gui_test quadrawave_translations)
     endif()
@@ -266,7 +254,6 @@ if(BUILD_TESTING)
     add_executable(quadrawave_device_policy_test tests/device_setting_policy_test.cpp src/device_setting_policy.cpp)
     target_include_directories(quadrawave_device_policy_test PRIVATE src)
     target_link_libraries(quadrawave_device_policy_test PRIVATE Qt6::Core)
-    add_dependencies(quadrawave_device_policy_test quadrawave_device_settings)
     add_test(NAME device_setting_policy COMMAND quadrawave_device_policy_test)
 endif()
 

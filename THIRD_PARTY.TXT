@@ -1,0 +1,14 @@
+Third-party components included in Quadrawave
+
+PocketFFT
+  License: BSD-3-Clause
+  Upstream: https://github.com/mreineck/pocketfft/tree/cpp
+  Source tree: third_party/pocketfft/
+  License and complete copyright notices:
+    third_party/pocketfft/LICENSE.md
+    third_party/pocketfft/NOTICE.txt
+  In installed packages these notices are located in
+  share/doc/quadrawave/pocketfft/.
+
+Other libraries may be linked or loaded from the operating system. They are
+not bundled in this source tree and retain their own licenses and notices.

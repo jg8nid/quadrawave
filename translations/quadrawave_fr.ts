@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+     SPDX-License-Identifier: GPL-3.0-or-later -->
 <!DOCTYPE TS>
 <TS version="2.1" language="fr" sourcelanguage="en">
     <context>
@@ -1761,8 +1763,8 @@ Expirations : %10 · Lectures vides : %11</translation>
         <translation>Diagnostic…</translation>
     </message>
     <message>
-        <source>Dem FFT</source>
-        <translation>FFT démodulation</translation>
+        <source>Demodulated signal spectrum</source>
+        <translation>Spectre du signal démodulé</translation>
     </message>
     <message>
         <source>Remove DC</source>
@@ -2356,8 +2358,8 @@ Pas : %4 Hz · Origine : %5 Hz</translation>
         <translation>Réinitialiser la plage de niveaux</translation>
     </message>
     <message>
-        <source>Demod FFT level range</source>
-        <translation>Plage de niveaux FFT démodulée</translation>
+        <source>Demodulated signal spectrum level range</source>
+        <translation>Plage de niveaux du spectre du signal démodulé</translation>
     </message>
     <message>
         <source>Level (dB relative):</source>

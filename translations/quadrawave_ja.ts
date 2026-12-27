@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+     SPDX-License-Identifier: GPL-3.0-or-later -->
 <!DOCTYPE TS>
 <TS version="2.1" language="ja_JP" sourcelanguage="en_US">
 <context>
@@ -373,11 +375,11 @@ DSP AGC: %6
     <message><source>IQ input over the sampled bandwidth. RMS uses complex magnitude; peak is the largest absolute I or Q component, held for one second. 0 dBFS corresponds to a normalized amplitude of 1. Device scaling may vary; this is not a calibrated ADC measurement.</source><translation>サンプリング帯域全体のIQ入力です。RMSは複素振幅、ピークはIまたはQの絶対値の最大値で、1秒間保持します。正規化振幅1が0 dBFSです。スケーリングはデバイスによって異なり、校正されたADC測定値ではありません。</translation></message>
     <message><source>Receive frequency minus IQ center. Positive values place IQ center below receive frequency. A small fixed offset may leave the DC artifact inside the passband.</source><translation>受信周波数からIQ中心周波数を引いた値です。正の場合、IQ中心は受信周波数より低くなります。固定オフセットが小さいと、DC成分が通過帯域内に残る場合があります。</translation></message>
     <message><source>Center on receive frequency</source><translation>受信周波数を中央へ</translation></message>
-    <message><source>Center the spectrum and waterfall on the receive frequency</source><translation>スペクトラムとウォーターフォールを受信周波数に合わせて中央表示</translation></message>
-    <message><source>The receive frequency or IQ spectrum is not available yet.</source><translation>受信周波数またはIQスペクトラムをまだ取得できていません。</translation></message>
+    <message><source>Center the spectrum and waterfall on the receive frequency</source><translation>スペクトルとウォーターフォールを受信周波数に合わせて中央表示</translation></message>
+    <message><source>The receive frequency or IQ spectrum is not available yet.</source><translation>受信周波数またはIQスペクトルをまだ取得できていません。</translation></message>
     <message><source>The entire-band view cannot be shifted. Select a zoom factor first.</source><translation>バンド全体表示は移動できません。先に拡大率を選択してください。</translation></message>
     <message><source>The receive frequency cannot be centered at this zoom within the sampled IQ bandwidth. Increase the zoom or change the IQ frequency offset.</source><translation>この拡大率では、取得したIQ帯域内で受信周波数を中央にできません。拡大率を上げるか、IQ周波数オフセットを変更してください。</translation></message>
-    <message><source>Center spectrum</source><translation>スペクトラムを中央に</translation></message>
+    <message><source>Center spectrum</source><translation>スペクトルを中央に</translation></message>
     <message><source>IQ format</source><translation>IQ形式</translation></message>
     <message><source>PLL offset %1 Hz</source><translation>PLLオフセット %1 Hz</translation></message>
     <message><source>19 kHz pilot detected</source><translation>19 kHzパイロット検出</translation></message>
@@ -826,7 +828,7 @@ When adding, identical bookmarks and band plans with an existing ID are skipped.
     <message><source>The bookmark changed while it was being edited. Please try again.</source><translation>編集中にブックマークが変更されました。もう一度お試しください。</translation></message>
     <message>
         <source>Show bookmarks on spectrum</source>
-        <translation>スペクトラムにブックマークを表示</translation>
+        <translation>スペクトルにブックマークを表示</translation>
     </message>
     <message>
         <location line="+17"/>
@@ -1480,8 +1482,8 @@ Timeouts: %10 · Zero reads: %11</source>
         <translation>診断情報…</translation>
     </message>
     <message>
-        <source>Dem FFT</source>
-        <translation>復調信号FFT</translation>
+        <source>Demodulated signal spectrum</source>
+        <translation>復調信号スペクトル</translation>
     </message>
     <message>
         <source>Remove DC</source>
@@ -1541,7 +1543,7 @@ Timeouts: %10 · Zero reads: %11</source>
     <message><source>Set minimum level…</source><translation>下限レベルを設定…</translation></message>
     <message><source>Set maximum level…</source><translation>上限レベルを設定…</translation></message>
     <message><source>Reset level range</source><translation>レベル表示範囲をリセット</translation></message>
-    <message><source>Spectrum level range</source><translation>スペクトラムのレベル表示範囲</translation></message>
+    <message><source>Spectrum level range</source><translation>スペクトルのレベル表示範囲</translation></message>
     <message><source>Level (dBFS/bin):</source><translation>レベル (dBFS/bin):</translation></message>
     <message>
         <source>Scroll to zoom around the pointer; drag horizontally to pan.</source>
@@ -1564,17 +1566,17 @@ Step: %4 Hz · Origin: %5 Hz</source>
     <message>
         <location line="+168"/>
         <source>Spectrum · dBFS/bin</source>
-        <translation>スペクトラム · dBFS/bin</translation>
+        <translation>スペクトル · dBFS/bin</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Spectrum · dBFS/bin · Partial band</source>
-        <translation>スペクトラム · dBFS/bin · バンド一部表示</translation>
+        <translation>スペクトル · dBFS/bin · バンド一部表示</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Waiting for IQ spectrum</source>
-        <translation>IQスペクトラム待機中</translation>
+        <translation>IQスペクトル待機中</translation>
     </message>
     <message><source>Click to tune; scroll to zoom; drag to pan or drag a passband edge to change the filter.</source><translation>クリックで同調、ホイールで拡大、ドラッグでパン。通過帯域の端をドラッグするとフィルタを変更します。</translation></message>
     <message>
@@ -2059,8 +2061,8 @@ Step: %4 Hz · Origin: %5 Hz</source>
         <translation>表示範囲をリセット</translation>
     </message>
     <message>
-        <source>Demod FFT level range</source>
-        <translation>復調信号FFTのレベル範囲</translation>
+        <source>Demodulated signal spectrum level range</source>
+        <translation>復調信号スペクトルのレベル範囲</translation>
     </message>
     <message>
         <source>Level (dB relative):</source>

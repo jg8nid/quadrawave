@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "device_worker.hpp"
 #include "demod_bandwidth.hpp"
 #include "iq_level.hpp"

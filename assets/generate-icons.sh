@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Regenerate raster fallbacks from the SVG master (requires Inkscape and ImageMagick 7).
 set -eu
 asset_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

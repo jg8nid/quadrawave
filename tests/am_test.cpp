@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "am_demod.hpp"
 #include "carrier_agc_test_support.hpp"
 #include <cmath>

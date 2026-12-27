@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "device_backend.hpp"
 #include "device_setting_policy.hpp"
 #include "device_display_name.hpp"
@@ -63,7 +66,6 @@ class SoapyBackend final : public Backend {
     std::optional<double> receiveFrequencyHint_;
     RtlTimestampCompat rtlTimestamp_;
     std::string name_, driverKey_;
-    DeviceSettingPolicy settingPolicy_;
     std::size_t channel_ = 0;
     std::map<std::string, std::pair<Setting, Writer>> writers_;
 
@@ -138,7 +140,7 @@ class SoapyBackend final : public Backend {
             if (arg.range.minimum() != 0 || arg.range.maximum() != 0)
                 s.ranges = {{arg.range.minimum(), arg.range.maximum(), arg.range.step()}};
         }
-        s.changePolicy = settingPolicy_.changePolicy(driverKey_,key,channelScoped,s.type);
+        s.changePolicy = DeviceSettingPolicy::changePolicy(driverKey_,key,channelScoped,s.type);
         if (!channelScoped && key=="direct_samp" && autoDirectSampling_) s.editable=false;
         add(out, std::move(s), [this, ch, key, channelScoped](const std::string& v) {
             if (!channelScoped && key=="direct_samp" && autoDirectSampling_)
@@ -172,14 +174,12 @@ public:
         std::unique_ptr<SoapySDR::Device, Deleter> next(SoapySDR::Device::make(args));
         if (!next) throw std::runtime_error("SoapySDR could not open this device");
         if (next->getNumChannels(SOAPY_SDR_RX) == 0) throw std::runtime_error("This device has no RX channels");
-        // Read external policies only before streaming. Identification failure
-        // must not prevent ordinary receiver use; unknown drivers stay locked.
+        // Identification failure must not prevent receiver use; unknown drivers stay locked.
         driverKey_.clear();
         try { driverKey_=next->getDriverKey(); } catch (...) {}
         if(driverKey_.empty()) {
             if(auto it=args.find("driver");it!=args.end()) driverKey_=it->second;
         }
-        settingPolicy_=DeviceSettingPolicy::load(DeviceSettingPolicy::defaultPath());
         name_ = std::move(name); channel_ = 0; device_ = std::move(next); streamFaulted_ = false; allowHfTuning_ = false; autoDirectSampling_ = false; directSamplingThresholdHz_=24000000; directSamplingInput_="2"; receiveFrequencyHint_.reset();
     }
     ~SoapyBackend() override { try { stopStream(); } catch (...) {} }
@@ -354,7 +354,6 @@ public:
                 addNumeric(out, "gain:" + name, name, "dB", "Gain", ranges({r}), device_->getGain(rx, ch, name), [this, ch, name](double v) { device_->setGain(SOAPY_SDR_RX, ch, name, v); }, Presentation::Gain);
             });
         });
-        if(!settingPolicy_.warning().empty()) out.warnings.push_back(settingPolicy_.warning());
         query(out, "Device settings", [&] {
             for (const auto& arg : device_->getSettingInfo()) query(out, arg.key, [&] { addArg(out, arg, false); });
         });

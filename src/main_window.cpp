@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include <QSignalBlocker>
 #include "main_window.hpp"
 #include "frequency_edit.hpp"
@@ -52,7 +55,6 @@
 #include <QSlider>
 #include <QStatusBar>
 #include <QButtonGroup>
-#include <QRadioButton>
 #include <QSplitter>
 #include <QSpinBox>
 #include <QTimer>
@@ -157,7 +159,7 @@ protected:
         if(chosen==reset)setLevelRange(-120,0);
         else if(chosen==minAction || chosen==maxAction) {
             const bool minimum=chosen==minAction;bool ok=false;
-            const int value=QInputDialog::getInt(this,trText("Demod FFT level range"),trText("Level (dB relative):"),minimum?levelLow_:levelHigh_,minimum?-200:levelLow_+1,minimum?levelHigh_-1:20,1,&ok);
+            const int value=QInputDialog::getInt(this,trText("Demodulated signal spectrum level range"),trText("Level (dB relative):"),minimum?levelLow_:levelHigh_,minimum?-200:levelLow_+1,minimum?levelHigh_-1:20,1,&ok);
             if(ok)setLevelRange(minimum?value:levelLow_,minimum?levelHigh_:value);
         }
         event->accept();
@@ -863,17 +865,24 @@ MainWindow::MainWindow() {
     modeButtons_=new QButtonGroup(amGroup);
     auto* modeRows=new QGridLayout;
     int modeIndex=0;
+    int modeButtonWidth=0;
     for(const auto& [mode,label,name]:std::initializer_list<std::tuple<DemodMode,QString,const char*>>{
         {DemodMode::AM,tr("AM"),"modeAm"},{DemodMode::ECSS,tr("ECSS"),"modeEcss"},
         {DemodMode::CW,QStringLiteral("CW"),"modeCw"},{DemodMode::USB,tr("SSB"),"modeSsb"},{DemodMode::NBFM,tr("NFM"),"modeNfm"},
         {DemodMode::BroadcastFmMono,tr("WFM"),"modeWfm"}}) {
-        auto* button=new QRadioButton(label,amGroup);
+        auto* button=new QPushButton(label,amGroup);
+        button->setCheckable(true);
+        button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+        modeButtonWidth=std::max(modeButtonWidth,button->sizeHint().width());
         button->setObjectName(QString::fromLatin1(name));
         modeButtons_->addButton(button,static_cast<int>(mode));
-        modeRows->addWidget(button,modeIndex/3,modeIndex%3,Qt::AlignLeft);
+        modeRows->addWidget(button,modeIndex/3,modeIndex%3);
         ++modeIndex;
     }
-    modeRows->setColumnStretch(3,1);
+    for(int column=0;column<3;++column) {
+        modeRows->setColumnMinimumWidth(column,modeButtonWidth);
+        modeRows->setColumnStretch(column,1);
+    }
     modeButtons_->button(static_cast<int>(DemodMode::AM))->setChecked(true);
     amLayout->addRow(modeRows);
     wfmVariant_=new QComboBox(amGroup);
@@ -1135,7 +1144,7 @@ MainWindow::MainWindow() {
     controlLayout->addWidget(audioGroup);
     auto* demodFftToggle=new QToolButton(controls);
     demodFftToggle->setObjectName(QStringLiteral("demodFftToggle"));
-    demodFftToggle->setText(tr("Dem FFT"));demodFftToggle->setCheckable(true);
+    demodFftToggle->setText(tr("Demodulated signal spectrum"));demodFftToggle->setCheckable(true);
     demodFftToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     demodFftToggle->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
     controlLayout->addWidget(demodFftToggle);

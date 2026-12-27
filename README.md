@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+     SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Quadrawave
 
 Quadrawave is a receive-only software-defined radio application built with Qt and SoapySDR. It combines a spectrum and waterfall display with its own demodulation and audio-processing engine.

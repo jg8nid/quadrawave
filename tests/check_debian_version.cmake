@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 if(NOT DEFINED PROJECT_VERSION OR NOT DEFINED CHANGELOG OR NOT DEFINED DPKG_PARSECHANGELOG)
     message(FATAL_ERROR "PROJECT_VERSION, CHANGELOG and DPKG_PARSECHANGELOG are required")
 endif()

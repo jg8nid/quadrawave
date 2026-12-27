@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "device_backend.hpp"
 #include "device_setting_policy.hpp"
 #include <algorithm>
@@ -11,7 +14,6 @@ namespace qw {
 namespace {
 class SimulatedBackend final : public Backend {
     bool opened_ = false;
-    DeviceSettingPolicy settingPolicy_;
     std::size_t channel_ = 0;
     double centerHz_ = 100e6;
     bool fixed_ = false;
@@ -25,7 +27,6 @@ public:
     void open(std::size_t index) override {
         if (index > 1) throw std::out_of_range("Invalid simulated device");
         opened_ = true; amplitude_ = 0.5; channel_ = 0; fixed_ = index == 1; centerHz_ = fixed_ ? 10e6 : 100e6;
-        settingPolicy_=DeviceSettingPolicy::load(DeviceSettingPolicy::defaultPath());
         settings_ = {
             {"rate", "Sample rate", "Example discrete options", "S/s", "1000000", SettingType::Choice, {{"250000", "250000"}, {"1000000", "1000000"}, {"2000000", "2000000"}}, {}, "Receiver", Presentation::SampleRate},
             {"wideRate", "Variable sample rate", "Example presets and custom values", "S/s", "1250000", SettingType::Real, {{"1000000", "1000000"}, {"2000000", "2000000"}}, {{1000000, 3000000, 0}}, "Receiver", Presentation::SampleRate},
@@ -33,7 +34,7 @@ public:
             {"gain", "Overall gain", "Example specified step", "dB", "5", SettingType::Real, {}, {{-2, 20, 0.5}}, "Gain", Presentation::Gain, ChangePolicy::Live},
             {"gain:tuner", "Tuner gain", "Example unreported step", "dB", "0", SettingType::Real, {}, {{0, 49.6, 0}}, "Gain", Presentation::Gain, ChangePolicy::Live},
             {"device:digital_agc", "Digital AGC", "Simulated RTL-SDR digital gain switch", "", "false", SettingType::Boolean, {}, {}, "Device-specific settings",
-                Presentation::Automatic, settingPolicy_.changePolicy("RTLSDR", "digital_agc", false, SettingType::Boolean)},
+                Presentation::Automatic, DeviceSettingPolicy::changePolicy("RTLSDR", "digital_agc", false, SettingType::Boolean)},
             {"device:example", "Example switch", "Simulated setting only", "", "false", SettingType::Boolean, {}, {}, "Device-specific settings"},
             {"device:label", "Example text", "Simulated setting only", "", "Demo", SettingType::String, {}, {}, "Device-specific settings"}
         };

@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+     SPDX-License-Identifier: GPL-3.0-or-later -->
+
 # Installing Quadrawave on Ubuntu and Debian
 
 These instructions are for the amd64 (x86-64) packages. Quadrawave v0.3.4 has been tested on Ubuntu 24.04 (Noble), Ubuntu 26.04 (Resolute), Debian 13 (Trixie), and Debian 12 (Bookworm), using an RTL-SDR Blog V4. Other receivers require a compatible SoapySDR module and driver.

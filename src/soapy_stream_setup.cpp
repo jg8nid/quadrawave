@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "soapy_stream_setup.hpp"
 #include "stream_buffer_policy.hpp"
 #include <SoapySDR/Constants.h>

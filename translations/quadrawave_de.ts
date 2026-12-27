@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>
+     SPDX-License-Identifier: GPL-3.0-or-later -->
 <!DOCTYPE TS>
 <TS version="2.1" language="de" sourcelanguage="en">
     <context>
@@ -1761,8 +1763,8 @@ Zeitüberschreitungen: %10 · Leere Lesevorgänge: %11</translation>
         <translation>Diagnose…</translation>
     </message>
     <message>
-        <source>Dem FFT</source>
-        <translation>Demodulations-FFT</translation>
+        <source>Demodulated signal spectrum</source>
+        <translation>Demoduliertes Signalspektrum</translation>
     </message>
     <message>
         <source>Remove DC</source>
@@ -2356,8 +2358,8 @@ Schrittweite: %4 Hz · Ursprung: %5 Hz</translation>
         <translation>Pegelbereich zurücksetzen</translation>
     </message>
     <message>
-        <source>Demod FFT level range</source>
-        <translation>Demodulations-FFT-Pegelbereich</translation>
+        <source>Demodulated signal spectrum level range</source>
+        <translation>Pegelbereich des demodulierten Signalspektrums</translation>
     </message>
     <message>
         <source>Level (dB relative):</source>
