@@ -368,6 +368,8 @@ Squelch : %7%</translation>
     </context>
     <context>
         <name>qw::MainWindow</name>
+    <message><source>Sample band plans</source><translation>Exemples de plans de bandes</translation></message>
+    <message><source>Region %1</source><translation>Région %1</translation></message>
     <message>
         <source>Automatic direct sampling input</source>
         <translation>Entrée d’échantillonnage direct automatique</translation>

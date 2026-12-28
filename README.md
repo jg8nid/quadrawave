@@ -31,7 +31,7 @@ Linux is the current development platform; an RTL-SDR Blog V4 has been used for 
 ## Features
 
 - AM, ECSS (synchronous AM), CW, SSB, NFM, and broadcast FM demodulation; broadcast FM supports mono and stereo.
-- Interactive RF spectrum and waterfall, demodulated-signal FFT, adjustable receive filters, band plans, and frequency stepping.
+- Interactive RF spectrum and waterfall, demodulated-signal FFT, adjustable receive filters, editable band plans with regional samples, and frequency stepping.
 - Bookmarks in a separate window with mode-specific settings, station labels on the spectrum, and click-to-tune.
 - Hardware gain controls, DSP audio AGC, an uncalibrated S-meter with an optional relative S9 reference, and configurable IQ frequency offset.
 - Optional mode-specific AF filtering and automatic demodulation start when a receiver is attached.

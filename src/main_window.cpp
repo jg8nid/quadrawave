@@ -643,6 +643,15 @@ MainWindow::MainWindow() {
         auto* in=importMenu->addAction(tr(label));in->setObjectName(QStringLiteral("import")+QLatin1String(id));
         connect(out,&QAction::triggered,this,[this,kind]{exportData(kind);});connect(in,&QAction::triggered,this,[this,kind]{importData(kind);});
     }
+    auto* sampleMenu=importMenu->addMenu(tr("Sample band plans"));
+    sampleMenu->setObjectName(QStringLiteral("importSampleBandPlans"));
+    for(int region:{1,2,3}) {
+        auto* action=sampleMenu->addAction(tr("Region %1").arg(region));
+        action->setObjectName(QStringLiteral("importSampleRegion%1").arg(region));
+        connect(action,&QAction::triggered,this,[this,region] {
+            importFile(TransferKind::Bands,QStringLiteral(":/sample-bandplan/quadrawave-bands-region-%1.json").arg(region));
+        });
+    }
     file->addSeparator();
     auto* reset=file->addAction(tr("Reset all settings…"));reset->setObjectName(QStringLiteral("resetAllAction"));
     connect(reset,&QAction::triggered,this,&MainWindow::resetAll);
@@ -1053,9 +1062,10 @@ MainWindow::MainWindow() {
     ssbSidebandRow_=new QWidget(amGroup);ssbSidebandRow_->setObjectName(QStringLiteral("ssbSidebandRow"));
     auto* ssbButtonsLayout=new QHBoxLayout(ssbSidebandRow_);ssbButtonsLayout->setContentsMargins(0,0,0,0);ssbButtonsLayout->setSpacing(4);
     auto* ssbButtons=new QButtonGroup(ssbSidebandRow_);
-    for(int i=0;i<ssbVariant_->count();++i) {
+    for(const auto mode:{DemodMode::LSB,DemodMode::USB}) {
+        const int i=ssbVariant_->findData(static_cast<int>(mode));
         auto* button=new SidebandButton(ssbVariant_->itemText(i),ssbSidebandRow_);button->setCheckable(true);
-        button->setObjectName(i==0?QStringLiteral("ssbUsbButton"):QStringLiteral("ssbLsbButton"));
+        button->setObjectName(mode==DemodMode::USB?QStringLiteral("ssbUsbButton"):QStringLiteral("ssbLsbButton"));
         ssbButtons->addButton(button,i);ssbButtonsLayout->addWidget(button,1);
     }
     ssbButtons->button(ssbVariant_->currentIndex())->setChecked(true);
@@ -1106,7 +1116,8 @@ MainWindow::MainWindow() {
     ecssSidebandRow_->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Fixed);
     auto* ecssButtonsLayout=new QHBoxLayout(ecssSidebandRow_);ecssButtonsLayout->setContentsMargins(0,0,0,0);ecssButtonsLayout->setSpacing(4);
     auto* ecssButtons=new QButtonGroup(ecssSidebandRow_);
-    for(int i=0;i<ecssSideband_->count();++i) {
+    for(const auto sideband:{EcssSideband::Lower,EcssSideband::Upper,EcssSideband::Both}) {
+        const int i=ecssSideband_->findData(static_cast<int>(sideband));
         auto* button=new SidebandButton(ecssSideband_->itemText(i),ecssSidebandRow_);button->setCheckable(true);
         button->setObjectName(QStringLiteral("ecss%1Button").arg(ecssSideband_->itemText(i)));
         ecssButtons->addButton(button,i);ecssButtonsLayout->addWidget(button,1);
@@ -2082,12 +2093,17 @@ void MainWindow::exportData(TransferKind kind) {
 void MainWindow::importData(TransferKind kind) {
     if(busy_) {QMessageBox::information(this,tr("Import"),tr("Please wait until the current operation finishes."));return;}
     const auto path=QFileDialog::getOpenFileName(this,tr("Import"),{},tr("JSON files (*.json)"));if(path.isEmpty())return;
+    importFile(kind,path);
+}
+void MainWindow::importFile(TransferKind kind,const QString& path) {
+    if(busy_) {QMessageBox::information(this,tr("Import"),tr("Please wait until the current operation finishes."));return;}
     TransferData imported;if(!readTransferFile(path,kind,imported)){QMessageBox::warning(this,tr("Import"),tr("The file is unreadable, invalid, or not the selected data type. No changes were made."));return;}
     if(kind==TransferKind::Settings) {
         if(QMessageBox::question(this,tr("Import settings"),tr("Replace the current settings and restart Quadrawave? Active reception and recordings will stop. The previous receiver will not be connected automatically."),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
         importedSettings_=std::move(imported.settings);emit restartRequested();return;
     }
     QMessageBox choice(QMessageBox::Question,tr("Import"),tr("Add the imported items or replace the existing items?\nWhen adding, identical bookmarks and band plans with an existing ID are skipped."),QMessageBox::NoButton,this);
+    choice.setObjectName(QStringLiteral("importChoice"));
     auto* add=choice.addButton(tr("Add"),QMessageBox::AcceptRole);auto* replace=choice.addButton(tr("Replace"),QMessageBox::DestructiveRole);choice.addButton(QMessageBox::Cancel);choice.exec();
     const auto* selected=choice.clickedButton();if(selected!=add && selected!=replace)return;
     if(kind==TransferKind::Bookmarks) {

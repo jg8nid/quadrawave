@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.22)
-project(Quadrawave VERSION 0.5.0 LANGUAGES CXX)
+project(Quadrawave VERSION 0.5.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -98,6 +98,7 @@ if(WIN32)
 endif()
 install(TARGETS quadrawave RUNTIME DESTINATION bin)
 install(FILES LICENSE COPYRIGHT THIRD_PARTY.TXT DESTINATION share/doc/quadrawave)
+install(DIRECTORY sample-bandplan DESTINATION share/quadrawave)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES assets/quadrawave.desktop DESTINATION share/applications)
     install(FILES assets/quadrawave.png DESTINATION share/icons/hicolor/256x256/apps)

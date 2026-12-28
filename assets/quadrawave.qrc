@@ -4,4 +4,9 @@
     <qresource prefix="/icons">
         <file>quadrawave.png</file>
     </qresource>
+    <qresource prefix="/sample-bandplan">
+        <file alias="quadrawave-bands-region-1.json">../sample-bandplan/quadrawave-bands-region-1.json</file>
+        <file alias="quadrawave-bands-region-2.json">../sample-bandplan/quadrawave-bands-region-2.json</file>
+        <file alias="quadrawave-bands-region-3.json">../sample-bandplan/quadrawave-bands-region-3.json</file>
+    </qresource>
 </RCC>

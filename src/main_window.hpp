@@ -84,6 +84,7 @@ private:
     void deleteBookmark(int index);
     void exportData(TransferKind kind);
     void importData(TransferKind kind);
+    void importFile(TransferKind kind,const QString& path);
     void resetAll();
     void saveCurrentSettings();
     std::optional<QMap<QString,QVariant>> importedSettings_;

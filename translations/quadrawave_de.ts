@@ -368,6 +368,8 @@ Rauschsperre: %7%</translation>
     </context>
     <context>
         <name>qw::MainWindow</name>
+    <message><source>Sample band plans</source><translation>Beispiel-Bandpläne</translation></message>
+    <message><source>Region %1</source><translation>Region %1</translation></message>
     <message>
         <source>Automatic direct sampling input</source>
         <translation>Eingang für automatisches Direct Sampling</translation>

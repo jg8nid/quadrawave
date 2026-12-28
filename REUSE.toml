@@ -1,7 +1,7 @@
 version = 1
 
 [[annotations]]
-path = [".gitignore", "COPYRIGHT", "THIRD_PARTY.TXT", "REUSE.toml", "Screenshots/**", "assets/*.png", "assets/*.ico", "debian/**"]
+path = [".gitignore", "COPYRIGHT", "THIRD_PARTY.TXT", "REUSE.toml", "Screenshots/**", "assets/*.png", "assets/*.ico", "debian/**", "sample-bandplan/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>"
 SPDX-License-Identifier = "GPL-3.0-or-later"

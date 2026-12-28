@@ -1,0 +1,370 @@
+{
+    "format": "quadrawave",
+    "kind": "bands",
+    "plans": [
+        {
+            "color": "#397c9c",
+            "high": 108000000,
+            "id": "90c6cd5e-6417-59cf-a2fd-cbe5c345f30a",
+            "low": 87500000,
+            "mode": 2,
+            "name": "VHF BC",
+            "origin": 87500000,
+            "priority": 0,
+            "step": 100000
+        },
+        {
+            "color": "#397c9c",
+            "high": 1705000,
+            "id": "ac93e58f-23cd-537b-95ff-59b6eb31ea6c",
+            "low": 525000,
+            "mode": 0,
+            "name": "MF BC",
+            "origin": 530000,
+            "priority": 0,
+            "step": 10000
+        },
+        {
+            "color": "#397c9c",
+            "high": 7300000,
+            "id": "2a2501a8-9d21-52d8-8376-a030026c47cd",
+            "low": 7000000,
+            "mode": 4,
+            "name": "40m HAM",
+            "origin": 7000000,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#0000ff",
+            "high": 7400000,
+            "id": "d2faace4-98e1-530b-adc3-b38ab55bf9d7",
+            "low": 7300000,
+            "mode": 0,
+            "name": "41m BC",
+            "origin": 7300000,
+            "priority": 0,
+            "step": 5000
+        },
+        {
+            "color": "#397c9c",
+            "high": 6200000,
+            "id": "15c768d7-79eb-592c-8735-8f97285eae7e",
+            "low": 5900000,
+            "mode": 0,
+            "name": "49m BC",
+            "origin": 5900000,
+            "priority": 0,
+            "step": 5000
+        },
+        {
+            "color": "#397c9c",
+            "high": 9900000,
+            "id": "fc1690c2-cc9c-59bc-9364-666a9453f2f2",
+            "low": 9400000,
+            "mode": 0,
+            "name": "31m BC",
+            "origin": 9400000,
+            "priority": 0,
+            "step": 5000
+        },
+        {
+            "color": "#397c9c",
+            "high": 12100000,
+            "id": "7ffa9e46-ed3c-592f-8287-e4294ccfc0fc",
+            "low": 11600000,
+            "mode": 0,
+            "name": "25m BC",
+            "origin": 11600000,
+            "priority": 0,
+            "step": 5000
+        },
+        {
+            "color": "#397c9c",
+            "high": 13870000,
+            "id": "197efda6-9369-50dd-9d3c-c561af507db9",
+            "low": 13570000,
+            "mode": 0,
+            "name": "22m BC",
+            "origin": 13570000,
+            "priority": 0,
+            "step": 5000
+        },
+        {
+            "color": "#397c9c",
+            "high": 15800000,
+            "id": "6db07492-1dce-5bec-8b98-bdc5bf6f60bd",
+            "low": 15100000,
+            "mode": 0,
+            "name": "19m BC",
+            "origin": 15100000,
+            "priority": 0,
+            "step": 5000
+        },
+        {
+            "color": "#397c9c",
+            "high": 17900000,
+            "id": "bbb0570f-883b-5afc-bab9-a3f7c1a0d0a1",
+            "low": 17480000,
+            "mode": 0,
+            "name": "16m BC",
+            "origin": 17480000,
+            "priority": 0,
+            "step": 5000
+        },
+        {
+            "color": "#397c9c",
+            "high": 19020000,
+            "id": "8051ee51-1bdd-582c-a982-5d9bb4203187",
+            "low": 18900000,
+            "mode": 0,
+            "name": "15m BC",
+            "origin": 18900000,
+            "priority": 0,
+            "step": 5000
+        },
+        {
+            "color": "#0000ff",
+            "high": 21850000,
+            "id": "38691f79-a436-5d11-b502-c2c54cf4abfa",
+            "low": 21450000,
+            "mode": 0,
+            "name": "13m BC",
+            "origin": 21450000,
+            "priority": 0,
+            "step": 5000
+        },
+        {
+            "color": "#397c9c",
+            "high": 26100000,
+            "id": "1ab02298-a6de-5d4f-846e-c047848ce71e",
+            "low": 25670000,
+            "mode": 0,
+            "name": "11m BC",
+            "origin": 25670000,
+            "priority": 0,
+            "step": 5000
+        },
+        {
+            "color": "#397c9c",
+            "high": 137800,
+            "id": "f8e9aac7-dad7-5d6e-b820-5f510dd21be3",
+            "low": 135700,
+            "mode": 3,
+            "name": "2200m HAM",
+            "origin": 135700,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 479000,
+            "id": "743f2506-d17c-5a13-ac7f-07285cb4ee0e",
+            "low": 472000,
+            "mode": 3,
+            "name": "630m HAM",
+            "origin": 472000,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 2000000,
+            "id": "993f6df2-1f8a-5d04-833e-618c1f1d3831",
+            "low": 1800000,
+            "mode": 4,
+            "name": "160m HAM",
+            "origin": 1800000,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 4000000,
+            "id": "0d75b97b-ee79-5bef-8687-5b8e46df24cf",
+            "low": 3500000,
+            "mode": 4,
+            "name": "80m HAM",
+            "origin": 3500000,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 10150000,
+            "id": "8714c9cf-1d9f-5537-8a0d-bc763f004964",
+            "low": 10100000,
+            "mode": 3,
+            "name": "30m HAM",
+            "origin": 10100000,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 14350000,
+            "id": "43cee01b-e7be-5b42-93fb-cde4110c18a9",
+            "low": 14000000,
+            "mode": 3,
+            "name": "20m HAM",
+            "origin": 14000000,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 18168000,
+            "id": "ca94fa34-16c6-5834-9f42-190a95b9c93c",
+            "low": 18068000,
+            "mode": 3,
+            "name": "17m HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 21450000,
+            "id": "ce57263e-0fdb-5ee0-8699-50763d56421e",
+            "low": 21000000,
+            "mode": 3,
+            "name": "15m HAM",
+            "origin": 21000000,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 24990000,
+            "id": "1d40c4ee-0116-5447-87ce-42a8cdf1e2ab",
+            "low": 24890000,
+            "mode": 3,
+            "name": "12m HAM",
+            "origin": 24890000,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 29700000,
+            "id": "ef2e02c5-3f73-541a-a818-61ab99ad613d",
+            "low": 28000000,
+            "mode": 3,
+            "name": "10m HAM",
+            "origin": 28000000,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 5366500,
+            "id": "0aeecce8-93f0-5e5f-a2a2-bec8818a6640",
+            "low": 5351500,
+            "name": "60m HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 148000000,
+            "id": "5f8c9779-fb22-5042-9177-3760d5f36e03",
+            "low": 144000000,
+            "name": "2m HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 225000000,
+            "id": "36d571ae-870c-5f9d-b498-85c6c8ca9124",
+            "low": 220000000,
+            "name": "1.25m HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 54000000,
+            "id": "7f57f1ef-fd4f-5bda-9577-c993f533ac36",
+            "low": 50000000,
+            "name": "6m HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 450000000,
+            "id": "2b693d7a-69e5-55e2-9e12-a481fb2eb3dd",
+            "low": 420000000,
+            "name": "70cm HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 928000000,
+            "id": "200d1e62-edcc-527e-b882-095c0405c31d",
+            "low": 902000000,
+            "name": "33cm HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 1300000000,
+            "id": "1d56c26c-925c-5c6f-b557-5dc187430076",
+            "low": 1240000000,
+            "name": "23cm HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 2450000000,
+            "id": "1cc78cec-2317-5209-bc65-63350563af8d",
+            "low": 2300000000,
+            "name": "13cm HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 3500000000,
+            "id": "3b937921-0f37-5628-8729-8fc32db95d79",
+            "low": 3300000000,
+            "name": "9cm HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 5925000000,
+            "id": "84dc760b-acc1-576e-84a9-fe8299bc8761",
+            "low": 5650000000,
+            "name": "5cm HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        },
+        {
+            "color": "#397c9c",
+            "high": 10500000000,
+            "id": "a76dd31a-a59b-516e-9f72-4d0362941aa9",
+            "low": 10000000000,
+            "name": "3cm HAM",
+            "origin": 0,
+            "priority": 0,
+            "step": 100
+        }
+    ],
+    "version": 1
+}

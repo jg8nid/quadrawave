@@ -299,6 +299,8 @@ DSP AGC: %6
 </context>
 <context>
     <name>qw::MainWindow</name>
+    <message><source>Sample band plans</source><translation>サンプルバンドプラン</translation></message>
+    <message><source>Region %1</source><translation>リージョン %1</translation></message>
     <message>
         <source>Automatic direct sampling input</source>
         <translation>自動ダイレクトサンプリング入力</translation>

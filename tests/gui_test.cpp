@@ -191,9 +191,11 @@ private slots:
         QVERIFY(ecss&&ssb&&cw&&dsb&&ecssUsb&&ecssLsb&&usb&&lsb&&side&&variant&&low&&high&&cwWidth&&timer&&spectrum&&scan&&attach&&start&&stop&&status);
         QVERIFY(!side->isVisible()&&!variant->isVisible());
         ecss->click();QVERIFY(dsb->isVisible()&&ecssUsb->isVisible()&&ecssLsb->isVisible());QVERIFY(dsb->isChecked());
+        QTRY_VERIFY(ecssLsb->x()<ecssUsb->x() && ecssUsb->x()<dsb->x());
         ecssLsb->click();QVERIFY(ecssLsb->isChecked());QCOMPARE(side->currentData().toInt(),static_cast<int>(qw::EcssSideband::Lower));
         side->setCurrentIndex(side->findData(static_cast<int>(qw::EcssSideband::Upper)));QVERIFY(ecssUsb->isChecked());
         ssb->click();QVERIFY(usb->isVisible()&&lsb->isVisible());QVERIFY(usb->isChecked());
+        QTRY_VERIFY(lsb->x()<usb->x());
         lsb->click();QVERIFY(lsb->isChecked());QCOMPARE(variant->currentData().toInt(),static_cast<int>(qw::DemodMode::LSB));
         usb->click();QVERIFY(usb->isChecked());
         QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(attach->isEnabled());attach->click();QTRY_VERIFY(start->isEnabled());
@@ -1083,6 +1085,36 @@ private slots:
         const auto path=dir.filePath("bookmarks.json");QVERIFY(qw::writeTransferFile(path,qw::makeTransferDocument(qw::TransferKind::Bookmarks)));
         qw::TransferData data;QVERIFY(qw::readTransferFile(path,qw::TransferKind::Bookmarks,data));QCOMPARE(data.bookmarks.entries.size(),1);QVERIFY(data.bookmarks.entries[0]==b);
         QVERIFY(!qw::readTransferFile(path,qw::TransferKind::Bands,data));QCOMPARE(qw::loadBookmarks().entries.size(),1);
+    }
+    void sampleBandPlanImport() {
+        qw::MainWindow window;window.show();
+        auto* region1=window.findChild<QAction*>("importSampleRegion1");
+        auto* region2=window.findChild<QAction*>("importSampleRegion2");
+        auto* region3=window.findChild<QAction*>("importSampleRegion3");
+        QVERIFY(region1&&region2&&region3);
+        qw::BandPlan custom;custom.id=QStringLiteral("custom-id");custom.name=QStringLiteral("Custom");custom.lowHz=1000;custom.highHz=2000;custom.stepHz=100;custom.originHz=0;
+        QVERIFY(qw::saveBandPlans({custom}));
+        const auto import=[&](QAction* action,QMessageBox::ButtonRole role) {
+            bool found=false;
+            QTimer::singleShot(0,&window,[&] {
+                auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if(!box || box->objectName()!=QStringLiteral("importChoice")) {if(box)box->reject();return;}
+                for(auto* button:box->buttons())if(box->buttonRole(button)==role) {found=true;button->click();return;}
+                box->reject();
+            });
+            action->trigger();return found;
+        };
+        QVERIFY(import(region1,QMessageBox::RejectRole));
+        QCOMPARE(qw::loadBandPlans().size(),1);
+        QVERIFY(import(region1,QMessageBox::AcceptRole));
+        const int added=qw::loadBandPlans().size();QVERIFY(added>1);
+        QVERIFY(import(region1,QMessageBox::AcceptRole));QCOMPARE(qw::loadBandPlans().size(),added);
+        QVERIFY(import(region2,QMessageBox::DestructiveRole));
+        auto bands=qw::loadBandPlans();QCOMPARE(bands.size(),34);
+        QVERIFY(std::any_of(bands.cbegin(),bands.cend(),[](const auto& b){return b.name==QStringLiteral("1.25m HAM") && b.lowHz==220000000 && b.highHz==225000000;}));
+        QVERIFY(std::none_of(bands.cbegin(),bands.cend(),[](const auto& b){return b.id==QStringLiteral("custom-id");}));
+        QVERIFY(import(region3,QMessageBox::DestructiveRole));bands=qw::loadBandPlans();QCOMPARE(bands.size(),33);
+        QVERIFY(std::none_of(bands.cbegin(),bands.cend(),[](const auto& b){return b.name==QStringLiteral("1.25m HAM");}));
     }
     void resetAllSettings() {
         for(const auto [accept,removeBookmarks,removeBands]:std::initializer_list<std::tuple<bool,bool,bool>>{

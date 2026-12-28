@@ -24,7 +24,7 @@ For compatible RTL-SDR receivers using SoapyRTLSDR, **Application options → Au
 ## Tune and listen
 
 1. Enter a receive frequency in Hz and select **Tune**, or select a band from the dropdown above the spectrum. The adjacent **Edit bands…** button opens the band-plan editor.
-2. Select AM, ECSS, CW, SSB, NFM, or WFM in the demodulation panel. For ECSS and SSB, use the sideband buttons to select DSB/USB/LSB or USB/LSB respectively. Set filter width, squelch, or FM audio as appropriate. CW bandwidth and SSB cutoff changes apply shortly after adjustment; valid typed values do not require moving focus or pressing Enter.
+2. Select AM, ECSS, CW, SSB, NFM, or WFM in the demodulation panel. For ECSS and SSB, use the sideband buttons to select LSB/USB/DSB or LSB/USB respectively. Set filter width, squelch, or FM audio as appropriate. CW bandwidth and SSB cutoff changes apply shortly after adjustment; valid typed values do not require moving focus or pressing Enter.
 3. Select an audio output and set the AF volume. Use **Demodulation → Start** to begin listening, or **Stop** to stop while leaving IQ acquisition active.
 
 **AGC** adjusts audio gain independently of hardware gain and AF volume. In AM and ECSS, Fast, Middle and Slow use the detected carrier level rather than the audio level, so changes in program loudness do not drive the gain. AM retains its existing envelope normalization when DSP AGC is Off; ECSS bypasses the extra carrier-controlled gain when Off. In ECSS the carrier-based gain is held during carrier loss or PLL holdover; a gain limit prevents unbounded amplification. Other modes retain audio-level AGC. Select Off, Fast, Middle, or Slow; Middle uses approximately 10 ms gain-reduction and 350 ms gain-recovery smoothing, in addition to the carrier detector's smoothing in AM and ECSS. The AGC setting can also be saved with a bookmark.
@@ -60,6 +60,8 @@ Use **Bookmarks → Bookmark current reception…** to save the current frequenc
 Visible bookmarked stations can also be selected from their labels on the spectrum. If several labels overlap, click the combined label to choose a station. The Bookmarks menu opens the list and controls visibility of spectrum labels. Bookmarks do not store hardware gain or the selected audio output.
 
 Select a band from the band dropdown to tune to its target. **Edit bands…** manages band definitions, including their frequency limits and step settings. The dropdown is ordered by lower frequency.
+
+Use **File → Import → Sample band plans → Region 1/2/3** to load a regional starting point. Choose **Add**, **Replace**, or **Cancel**; back up existing band plans with **File → Export → Band plans…** before replacing them. The samples are editable reception presets, not a complete allocation table or permission to transmit; national rules and availability differ. The menu uses built-in copies; on Linux the JSON files and explanatory notes are also installed under `share/quadrawave/sample-bandplan` for copying and customization.
 
 ## Record and play back
 
