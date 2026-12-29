@@ -25,6 +25,7 @@
 #include <QCoreApplication>
 #include <QContextMenuEvent>
 #include <QFormLayout>
+#include <QFrame>
 #include <QFileDialog>
 #include <QDoubleValidator>
 #include <QDockWidget>
