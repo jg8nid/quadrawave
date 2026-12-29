@@ -60,6 +60,8 @@
 #include <QTextDocument>
 #include <QtEndian>
 #include <QTemporaryDir>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTreeWidget>
 #include <QHeaderView>
 #include <QTest>
@@ -221,6 +223,46 @@ private slots:
         qw::MainWindow window;
         auto* combo=window.findChild<QComboBox*>("iqOffsetMode");QVERIFY(combo);
         QCOMPARE(combo->currentData().toInt(),static_cast<int>(qw::OffsetMode::Auto));
+    }
+    void hamlibSsbHighCut() {
+        QSettings().setValue(QStringLiteral("rigctl/port"),0);
+        QSettings().setValue(QStringLiteral("tuning/offsetMode"),static_cast<int>(qw::OffsetMode::Off));
+        QSettings().setValue(QStringLiteral("audio/sink"),QStringLiteral("null"));
+        qw::MainWindow window;window.show();
+        auto* action=window.findChild<QAction*>("rigControlAction");QVERIFY(action);action->setChecked(true);
+        auto* listener=window.findChild<QTcpServer*>("rigControlListener");QVERIFY(listener);QVERIFY(listener->isListening());
+        QTcpSocket socket;socket.connectToHost(QHostAddress::LocalHost,listener->serverPort());
+        QTRY_COMPARE(socket.state(),QAbstractSocket::ConnectedState);
+        const auto send=[&](const char* command){socket.write(command);socket.flush();};
+        auto* low=window.findChild<QSpinBox*>("ssbLowCut");auto* high=window.findChild<QSpinBox*>("ssbHighCut");QVERIFY(low&&high);
+        low->setValue(300);
+        send("M USB 0\n");QTRY_VERIFY(socket.canReadLine());QCOMPARE(socket.readLine(),QByteArray("RPRT 0\n"));
+        QCOMPARE(low->value(),50);QCOMPARE(high->value(),3000);
+        low->setValue(300);
+        send("M USB 3000\n");QTRY_VERIFY(socket.canReadLine());QCOMPARE(socket.readLine(),QByteArray("RPRT 0\n"));
+        QCOMPARE(low->value(),50);QCOMPARE(high->value(),3000);
+        send("m\n");QTRY_VERIFY(socket.canReadLine());QCOMPARE(socket.readLine(),QByteArray("USB\n"));
+        QTRY_VERIFY(socket.canReadLine());QCOMPARE(socket.readLine(),QByteArray("3000\n"));
+        send("M USB 1500\n");QTRY_VERIFY(socket.canReadLine());QCOMPARE(socket.readLine(),QByteArray("RPRT -1\n"));
+        QCOMPARE(low->value(),50);QCOMPARE(high->value(),3000);
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* attach=window.findChild<QPushButton*>("openButton");
+        auto* start=window.findChild<QPushButton*>("startDemodButton");auto* stop=window.findChild<QPushButton*>("stopDemodButton");
+        QVERIFY(scan&&attach&&start&&stop);QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(attach->isEnabled());attach->click();QTRY_VERIFY(start->isEnabled());
+        start->click();QTRY_VERIFY(stop->isEnabled());
+        low->setValue(300);high->setValue(3250);QTest::qWait(600);QTRY_VERIFY(stop->isEnabled());
+        QCOMPARE(low->value(),300);QCOMPARE(high->value(),3250);
+        send("M USB 3250\n");QTRY_VERIFY_WITH_TIMEOUT(socket.canReadLine(),10000);QCOMPARE(socket.readLine(),QByteArray("RPRT 0\n"));
+        QTRY_COMPARE(low->value(),50);QTRY_COMPARE(high->value(),3250);
+        send("m\n");QTRY_VERIFY(socket.canReadLine());QCOMPARE(socket.readLine(),QByteArray("USB\n"));
+        QTRY_VERIFY(socket.canReadLine());QCOMPARE(socket.readLine(),QByteArray("3250\n"));
+        send("M LSB 3000\n");QTRY_VERIFY_WITH_TIMEOUT(socket.canReadLine(),10000);QCOMPARE(socket.readLine(),QByteArray("RPRT 0\n"));
+        QTRY_COMPARE(low->value(),50);QTRY_COMPARE(high->value(),3000);
+        low->setValue(300);high->setValue(3250);QTest::qWait(600);QTRY_VERIFY(stop->isEnabled());
+        QCOMPARE(low->value(),300);QCOMPARE(high->value(),3250);
+        send("M LSB -1\n");QTRY_VERIFY(socket.canReadLine());QCOMPARE(socket.readLine(),QByteArray("RPRT 0\n"));
+        QCOMPARE(low->value(),300);QCOMPARE(high->value(),3250);
+        send("M LSB 0\n");QTRY_VERIFY_WITH_TIMEOUT(socket.canReadLine(),10000);QCOMPARE(socket.readLine(),QByteArray("RPRT 0\n"));
+        QTRY_COMPARE(low->value(),50);QTRY_COMPARE(high->value(),3000);
     }
     void sidebandButtonsAndBandwidth() {
         QSettings().setValue(QStringLiteral("audio/sink"),QStringLiteral("null"));
@@ -726,7 +768,7 @@ private slots:
         }
         QCOMPARE(qw::rigFilterRows(),QStringLiteral(
             "0x1 10000\n0x1 2000\n0x1 12000\n0x2 500\n0x2 100\n0x2 1000\n"
-            "0xc 2950\n0xc 1500\n0xc 4000\n0x20 12500\n0x20 8000\n0x20 25000\n"
+            "0xc 3000\n0xc 1550\n0xc 4050\n0x20 12500\n0x20 8000\n0x20 25000\n"
             "0x40 150000\n0x40 150000\n0x40 250000\n"));
         qw::Bookmark current;current.name="Test";current.frequency=7100000;
         QStringList categories;bool editorChecked=false;

@@ -394,7 +394,7 @@ void MainWindow::send(Command command) {
             command.mode=configuredMode_;command.bandwidthHz=amBandwidth_->currentData().toDouble();command.ssbLowCut=ssbLowCut_->value();
             command.ecssSideband=static_cast<EcssSideband>(ecssSideband_->currentData().toInt());
         }
-        if(command.operation==Operation::SetDemodBandwidth) {command.mode=configuredMode_;command.ecssSideband=static_cast<EcssSideband>(ecssSideband_->currentData().toInt());command.ssbLowCut=ssbLowCut_->value();}
+        if(command.operation==Operation::SetDemodBandwidth) {command.mode=configuredMode_;command.ecssSideband=static_cast<EcssSideband>(ecssSideband_->currentData().toInt());}
     }
     if(command.operation==Operation::Write) {
         auto* focused=qobject_cast<QSlider*>(QApplication::focusWidget());

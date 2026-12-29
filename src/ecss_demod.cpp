@@ -3,6 +3,7 @@
 
 #include "ecss_demod.hpp"
 #include "demod_bandwidth.hpp"
+#include "complex_channel_filter.hpp"
 #include "audio_resampler.hpp"
 #include "channel_power.hpp"
 #include "carrier_agc.hpp"
@@ -14,31 +15,8 @@
 namespace qw {
 namespace {
 constexpr double pi = std::numbers::pi;
-// Direct-form-II transposed Butterworth sections. Applied at progressively
-// lower rates so filtering a multi-MHz input does not require a huge FIR.
-struct Biquad {
-    float b0{}, b1{}, b2{}, a1{}, a2{};
-    IqSample z1{}, z2{};
-    Biquad(double rate, double cutoff, double q) {
-        const double w = 2*pi*cutoff/rate, c = std::cos(w), a = std::sin(w)/(2*q);
-        b0=static_cast<float>((1-c)/(2*(1+a))); b1=2*b0; b2=b0;
-        a1=static_cast<float>(-2*c/(1+a)); a2=static_cast<float>((1-a)/(1+a));
-    }
-    IqSample run(IqSample x) {
-        const auto y = b0*x+z1;
-        z1=b1*x-a1*y+z2; z2=b2*x-a2*y;
-        return y;
-    }
-};
-struct Decimator {
-    // 4th order Butterworth before /2. Final channel LPF runs at <=96 kS/s.
-    Biquad a,b;
-    bool phase = false;
-    explicit Decimator(double rate):a(rate,rate*0.15,0.5411961),b(rate,rate*0.15,1.306563) {}
-    bool run(IqSample& x) {
-        x=b.run(a.run(x)); phase=!phase; return !phase;
-    }
-};
+using Biquad=ComplexBiquad<float>;
+using Decimator=ComplexDecimator<float>;
 }
 
 struct EcssDemod::Impl {

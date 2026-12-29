@@ -75,7 +75,7 @@ To play a recording, select **File → Open SigMF recording…**, even when a ph
 
 ## External control
 
-Attach a receiver, then enable **Remote control → Enable Hamlib control (localhost)**. In a compatible client, select the Hamlib **NET rigctl** model (model 2), host `127.0.0.1`, and port `4532` by default. The port can be changed from the Remote control menu while the server is stopped. Quadrawave provides receive-only control and listens on localhost; it does not provide transmit control.
+Attach a receiver, then enable **Remote control → Enable Hamlib control (localhost)**. In a compatible client, select the Hamlib **NET rigctl** model (model 2), host `127.0.0.1`, and port `4532` by default. The port can be changed from the Remote control menu while the server is stopped. Quadrawave provides receive-only control and listens on localhost; it does not provide transmit control. For USB and LSB, a positive Hamlib mode bandwidth specifies the high audio cutoff; the low cutoff is set to 50 Hz. For example, 3000 selects 50–3000 Hz. A width of 0 selects the 50–3000 Hz default and -1 retains the current width and low cutoff when possible.
 
 ## Settings and troubleshooting
 

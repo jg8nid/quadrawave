@@ -9,6 +9,7 @@
 #include <QMenuBar>
 #include <QMenu>
 #include <QSettings>
+#include <QSpinBox>
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QTimer>
@@ -56,7 +57,8 @@ QString rigFilterRows() {
             {"0x1",DemodMode::AM},{"0x2",DemodMode::CW},{"0xc",DemodMode::USB},
             {"0x20",DemodMode::NBFM},{"0x40",DemodMode::BroadcastFmMono}}) {
         const auto [low,high]=demodBandwidthRange(mode);
-        for(const auto width:{defaultWidth(mode),low,high})
+        const int lowCut=isSsb(mode)?static_cast<int>(ssbLowCutHz):0;
+        for(const auto width:{defaultWidth(mode)+lowCut,low+lowCut,high+lowCut})
             rows+=QLatin1String(mask)+QStringLiteral(" ")+QString::number(width)+QLatin1Char('\n');
     }
     return rows;
@@ -136,33 +138,42 @@ std::optional<RigResponse> MainWindow::rigRequest(const RigRequest& req) {
     }
     if(cmd=="get_mode") {
         if(!args.empty()) return error(-1);
-        return RigResponse{0,{{"Mode",modeName(configuredMode_)},{"Passband",amBandwidth_->currentData().toString()}},{}};
+        const int width=amBandwidth_->currentData().toInt();
+        const int reported=isSsb(configuredMode_)?ssbLowCut_->value()+width:width;
+        return RigResponse{0,{{"Mode",modeName(configuredMode_)},{"Passband",QString::number(reported)}},{}};
     }
     if(cmd=="set_mode") {
         if(args.size()!=2) return error(-1);
         const auto mode=modeFor(args[0],configuredMode_);
-        bool ok=false; int bandwidth=args[1].toInt(&ok);
+        bool ok=false;const int requested=args[1].toInt(&ok);
         if(!mode || !ok) return error(-1);
         const auto [lo,hi]=demodBandwidthRange(*mode);
         const int currentWidth=amBandwidth_->currentData().toInt();
-        if(bandwidth==0) bandwidth=defaultWidth(*mode);
-        if(bandwidth==-1) {
-            // Hamlib's RIG_PASSBAND_NOCHANGE: keep the current width if
-            // usable in the new mode, otherwise restore that mode's width.
+        const bool resetSsbLowCut=isSsb(*mode) && requested>=0;
+        const int lowCut=resetSsbLowCut?ssbLowCut_->minimum():ssbLowCut_->value();
+        int bandwidth=requested;
+        if(requested==0) bandwidth=defaultWidth(*mode);
+        else if(requested==-1) {
+            // Hamlib's RIG_PASSBAND_NOCHANGE keeps the current usable width.
             bandwidth=currentWidth;
             if(bandwidth<lo || bandwidth>hi) {
                 bandwidth=isFm(*mode)?lastFmBandwidth_:isSsb(*mode)?lastSsbBandwidth_:
                           *mode==DemodMode::NBFM?lastNbfmBandwidth_:*mode==DemodMode::ECSS?lastEcssBandwidth_:*mode==DemodMode::CW?lastCwBandwidth_:lastAmBandwidth_;
                 if(bandwidth<lo || bandwidth>hi) bandwidth=defaultWidth(*mode);
             }
-        }
+        } else if(resetSsbLowCut) bandwidth=requested-lowCut;
         if(bandwidth<lo || bandwidth>hi) return error(-1);
-        if(*mode==configuredMode_ && bandwidth==currentWidth) return error(0);
-        if(!demodRunning_) { selectDemod(*mode,bandwidth); return error(0); }
+        if(*mode==configuredMode_ && bandwidth==currentWidth && (!resetSsbLowCut || ssbLowCut_->value()==lowCut)) return error(0);
+        if(!demodRunning_) {
+            if(resetSsbLowCut) {const QSignalBlocker block(ssbLowCut_);ssbLowCut_->setValue(lowCut);}
+            selectDemod(*mode,bandwidth);return error(0);
+        }
         if(*mode==configuredMode_) {
             Command change{Operation::SetDemodBandwidth,0,{},{}};
-            change.bandwidthHz=bandwidth; send(std::move(change));
-        } else send(demodCommand(*mode,bandwidth));
+            change.bandwidthHz=bandwidth;change.ssbLowCut=lowCut;send(std::move(change));
+        } else {
+            auto change=demodCommand(*mode,bandwidth);change.ssbLowCut=lowCut;send(std::move(change));
+        }
         return {};
     }
     if(cmd=="get_dcd") {

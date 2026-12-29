@@ -3,6 +3,8 @@ quadrawave (0.5.2-1) unstable; urgency=medium
   * Organize the main window by feature for easier maintenance.
   * Default IQ frequency offset to Auto for new settings.
   * Replace deprecated Qt test window activation calls.
+  * Share complex channel filters while preserving per-mode precision.
+  * Interpret Hamlib SSB bandwidth requests as high-cut frequencies.
 
  -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Tue, 29 Dec 2026 10:17:22 +0900
 

@@ -3,6 +3,7 @@
 
 #include "cw_demod.hpp"
 #include "demod_bandwidth.hpp"
+#include "complex_channel_filter.hpp"
 #include "audio_resampler.hpp"
 #include "channel_power.hpp"
 #include <algorithm>
@@ -15,21 +16,8 @@
 namespace qw {
 namespace {
 constexpr double pi=std::numbers::pi;
-// Double precision is important for stable 50 Hz cutoff at the channel rate.
-struct Biquad {
-    double b0,b1,b2,a1,a2;
-    std::complex<double> z1{},z2{};
-    Biquad(double rate,double cutoff,double q) {
-        const double w=2*pi*cutoff/rate,c=std::cos(w),a=std::sin(w)/(2*q);
-        b0=(1-c)/(2*(1+a));b1=2*b0;b2=b0;a1=-2*c/(1+a);a2=(1-a)/(1+a);
-    }
-    std::complex<double> run(std::complex<double> x) {const auto y=b0*x+z1;z1=b1*x-a1*y+z2;z2=b2*x-a2*y;return y;}
-};
-struct Decimator {
-    Biquad a,b;bool phase=false;
-    explicit Decimator(double rate):a(rate,rate*.15,.5411961),b(rate,rate*.15,1.306563) {}
-    bool run(std::complex<double>& x) {x=b.run(a.run(x));phase=!phase;return !phase;}
-};
+using Biquad=ComplexBiquad<double>;
+using Decimator=ComplexDecimator<double>;
 }
 struct CwDemod::Impl {
     AudioResampler resampler;ChannelPower meter;
