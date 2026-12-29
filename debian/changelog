@@ -1,3 +1,9 @@
+quadrawave (0.5.4-1) unstable; urgency=medium
+
+  * Improve recording controls and SigMF playback.
+
+ -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Tue, 29 Dec 2026 15:33:51 +0900
+
 quadrawave (0.5.3-1) unstable; urgency=medium
 
   * Include Qt classes explicitly for compatibility with older Qt releases.

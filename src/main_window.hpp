@@ -33,6 +33,7 @@ class QTextEdit;
 class QVBoxLayout;
 class QMenu;
 class QTimer;
+class QProgressBar;
 
 namespace qw {
 inline constexpr int defaultWfmBandwidthHz=150000;
@@ -74,6 +75,8 @@ private:
     void showRecordingError(bool audio,const QString& error);
     void renderRecordingStatus(const StreamStatus& state);
     void setupRecordingControls(QWidget* spectrumPanel,QVBoxLayout* spectrumLayout);
+    void setupPlaybackControls();
+    void updatePlaybackControls(const StreamStatus& state);
     void setupDeviceSettings(QMenu* file);
     QDialog* setupDiagnostics(QWidget* central);
     void setupRigMenu();
@@ -175,6 +178,9 @@ private:
     QWidget* squelchRow_=nullptr;
     QLabel* demodSummary_=nullptr;
     QLabel* streamSummary_=nullptr;
+    QWidget* playbackControls_=nullptr;
+    QProgressBar* playbackProgress_=nullptr;
+    QCheckBox* playbackRepeat_=nullptr;
     QString attachedProfileId_;
     QString autoAttachId_;
     QComboBox* fmDeemphasis_ = nullptr;

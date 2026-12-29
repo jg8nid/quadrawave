@@ -368,6 +368,8 @@ Rauschsperre: %7%</translation>
     </context>
     <context>
         <name>qw::MainWindow</name>
+    <message><source>Repeat</source><translation>Wiederholen</translation></message>
+    <message><source>%1 / %2 s</source><translation>%1 / %2 s</translation></message>
     <message><source>Sample band plans</source><translation>Beispiel-Bandpläne</translation></message>
     <message><source>Region %1</source><translation>Region %1</translation></message>
     <message>
@@ -487,13 +489,13 @@ Rauschsperre: %7%</translation>
         </message>
         <message>
             <location line="+3"></location>
-            <source>Restart SigMF playback</source>
-            <translation>SigMF-Wiedergabe neu starten</translation>
+            <source>Play SigMF recording from beginning</source>
+            <translation>SigMF-Aufzeichnung von Anfang an abspielen</translation>
         </message>
         <message>
             <location line="+3"></location>
-            <source>Detach SigMF recording</source>
-            <translation>SigMF-Aufzeichnung trennen</translation>
+            <source>Close SigMF recording</source>
+            <translation>SigMF-Aufzeichnung schließen</translation>
         </message>
         <message>
             <location line="+3"></location>

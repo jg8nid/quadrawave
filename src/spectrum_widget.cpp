@@ -436,6 +436,11 @@ void SpectrumWidget::paintEvent(QPaintEvent*) {
     }
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QPen(QColor("#54d8b2"),1.3)); p.drawPath(path);
+    if(cursorHz && pointerPos_) {
+        p.setRenderHint(QPainter::Antialiasing,false);
+        p.setPen(QPen(QColor("#e9f4fa"),1,Qt::DashLine));
+        p.drawLine(QPointF(pointerPos_->x(),plot.top()),QPointF(pointerPos_->x(),plot.bottom()));
+    }
     p.restore();
     for(const auto& label:bookmarkLabels()) {
         for(int i:label.indexes) {const double px=x(static_cast<double>(bookmarks_[i].frequency));p.setPen(QPen(QColor(233,185,77,150),1,Qt::DashLine));p.drawLine(QPointF(px,plot.top()),QPointF(px,plot.bottom()));}

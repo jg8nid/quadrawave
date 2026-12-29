@@ -299,6 +299,8 @@ DSP AGC: %6
 </context>
 <context>
     <name>qw::MainWindow</name>
+    <message><source>Repeat</source><translation>リピート</translation></message>
+    <message><source>%1 / %2 s</source><translation>%1 / %2 秒</translation></message>
     <message><source>Sample band plans</source><translation>サンプルバンドプラン</translation></message>
     <message><source>Region %1</source><translation>リージョン %1</translation></message>
     <message>
@@ -1186,13 +1188,13 @@ When adding, identical bookmarks and band plans with an existing ID are skipped.
     </message>
     <message>
         <location line="+3"/>
-        <source>Restart SigMF playback</source>
-        <translation>SigMFを先頭から再生</translation>
+        <source>Play SigMF recording from beginning</source>
+        <translation>SigMF記録を先頭から再生</translation>
     </message>
     <message>
         <location line="+3"/>
-        <source>Detach SigMF recording</source>
-        <translation>SigMF記録をデタッチ</translation>
+        <source>Close SigMF recording</source>
+        <translation>SigMF記録を閉じる</translation>
     </message>
     <message>
         <location line="+19"/>

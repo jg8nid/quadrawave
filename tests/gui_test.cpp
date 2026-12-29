@@ -27,6 +27,7 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QPushButton>
+#include <QProgressBar>
 #include <QPointer>
 #include <QToolButton>
 #include <QSettings>
@@ -37,6 +38,7 @@
 #include <QScrollBar>
 #include <QSplitter>
 #include <QStyleOptionComboBox>
+#include <QStatusBar>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -158,6 +160,66 @@ private slots:
         QSettings::setPath(QSettings::IniFormat,QSettings::SystemScope,config_.path()+QStringLiteral("/system"));
     }
     void init() {QSettings settings;settings.clear();settings.sync();}
+    void recordingDetailsAndDefaultDirectories() {
+        qw::MainWindow window;window.show();
+        for(const auto* name:{"iqRecordingDirectory","audioRecordingDirectory"}) {
+            auto* text=window.findChild<QTextEdit*>(name);QVERIFY(text);
+            QCOMPARE(text->toPlainText(),QDir::toNativeSeparators(QDir::homePath()));
+        }
+        auto* mainStart=window.findChild<QPushButton*>("startRecordingButton");
+        auto* mainStop=window.findChild<QPushButton*>("stopRecordingButton");
+        auto* start=window.findChild<QPushButton*>("detailStartIqRecording");
+        auto* stop=window.findChild<QPushButton*>("detailStopIqRecording");
+        auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");
+        QVERIFY(mainStart&&mainStop&&start&&stop&&scan&&open);
+        QCOMPARE(start->isEnabled(),mainStart->isEnabled());QCOMPARE(stop->isEnabled(),mainStop->isEnabled());
+        // Use a temporary directory rather than writing test recordings to the home directory.
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        QSettings().setValue(QStringLiteral("sigmf/directory"),dir.path());
+        QSettings().setValue(QStringLiteral("audioRecording/directory"),dir.path());
+        // The directory is loaded at construction; exercise the buttons in a new window.
+        qw::MainWindow recorder;recorder.show();
+        scan=recorder.findChild<QPushButton*>("scanButton");open=recorder.findChild<QPushButton*>("openButton");
+        start=recorder.findChild<QPushButton*>("detailStartIqRecording");stop=recorder.findChild<QPushButton*>("detailStopIqRecording");
+        mainStart=recorder.findChild<QPushButton*>("startRecordingButton");mainStop=recorder.findChild<QPushButton*>("stopRecordingButton");
+        QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();
+        QTRY_VERIFY(start->isEnabled());QCOMPARE(start->isEnabled(),mainStart->isEnabled());
+        start->click();QTRY_VERIFY(stop->isEnabled());QCOMPARE(stop->isEnabled(),mainStop->isEnabled());
+        auto* dialog=recorder.findChild<QDialog*>("iqRecordingDetails");QVERIFY(dialog);dialog->close();
+        QVERIFY(mainStop->isEnabled());mainStop->click();QTRY_VERIFY(start->isEnabled());
+        auto* demod=recorder.findChild<QPushButton*>("startDemodButton");
+        auto* sink=recorder.findChild<QComboBox*>("audioSink");
+        auto* audioStart=recorder.findChild<QPushButton*>("detailStartAudioRecording");
+        auto* audioStop=recorder.findChild<QPushButton*>("detailStopAudioRecording");
+        auto* audioMainStop=recorder.findChild<QPushButton*>("stopAudioRecordingButton");
+        QVERIFY(demod&&sink&&audioStart&&audioStop&&audioMainStop);sink->setCurrentIndex(sink->findData("null"));
+        QTRY_VERIFY(demod->isEnabled());demod->click();QTRY_VERIFY(audioStart->isEnabled());
+        audioStart->click();QTRY_VERIFY(audioStop->isEnabled());QCOMPARE(audioStop->isEnabled(),audioMainStop->isEnabled());
+        recorder.findChild<QDialog*>("audioRecordingDetails")->close();QVERIFY(audioMainStop->isEnabled());
+        audioStop->click();QTRY_VERIFY(audioStart->isEnabled());
+    }
+    void sigmfAutomaticRepeat() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());const auto base=dir.filePath(QStringLiteral("loop"));
+        QFile meta(base+QStringLiteral(".sigmf-meta"));QVERIFY(meta.open(QIODevice::WriteOnly));
+        meta.write(R"({"global":{"core:datatype":"ci8","core:sample_rate":48000},"captures":[{"core:sample_start":0,"core:frequency":7100000}]})");meta.close();
+        QFile data(base+QStringLiteral(".sigmf-data"));QVERIFY(data.open(QIODevice::WriteOnly));
+        QCOMPARE(data.write(QByteArray(48000,'\0')),qint64(48000));data.close();
+        std::optional<qw::Reply> reply;QObject receiver;
+        qw::DeviceWorker worker([&](qw::Reply result) {QMetaObject::invokeMethod(&receiver,[&reply,result=std::move(result)]() mutable {reply=std::move(result);},Qt::QueuedConnection);});
+        worker.setPlaybackRepeat(true);
+        worker.submit({qw::Operation::OpenSigmf,0,{},(base+QStringLiteral(".sigmf-meta")).toStdString()});
+        QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        reply.reset();qw::Command start{qw::Operation::StartDemod,0,{},"null"};start.mode=qw::DemodMode::AM;start.bandwidthHz=10000;
+        worker.submit(start);QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        QTRY_VERIFY(worker.streamStatus().demod.active);
+        reply.reset();worker.submit({qw::Operation::StartAudioRecording,0,{},dir.path().toStdString()});
+        QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        QTest::qWait(1300);QVERIFY(worker.streamStatus().active);QVERIFY(worker.streamStatus().demodRequested);QVERIFY(!worker.streamStatus().playbackEnded);
+        QCOMPARE(worker.streamStatus().audioRecording.phase,qw::RecordingPhase::Recording);
+        worker.setPlaybackRepeat(false);QTRY_VERIFY_WITH_TIMEOUT(worker.streamStatus().playbackEnded,3000);
+        QCOMPARE(worker.streamStatus().received,std::uint64_t(24000));
+        QCOMPARE(worker.streamStatus().audioRecording.phase,qw::RecordingPhase::Completed);
+    }
     void backendErrorTranslations() {
         const QString source = QStringLiteral("No DC-free offset fits the IQ band and receiver tuning range");
         const QString vendor = QStringLiteral("vendor driver: opaque failure 42");
@@ -837,6 +899,72 @@ private slots:
         qw::layoutButtonText(longWord,width);
         QVERIFY(longWord.lineCount()>1);
         for(int i=0;i<longWord.lineCount();++i)QVERIFY(longWord.lineAt(i).naturalTextWidth()<=width+0.01);
+    }
+    void sigmfPlaybackProgressControls() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());const auto base=dir.filePath(QStringLiteral("progress_")+QString(100,QLatin1Char('W')));
+        QFile meta(base+QStringLiteral(".sigmf-meta"));QVERIFY(meta.open(QIODevice::WriteOnly));
+        meta.write(R"({"global":{"core:datatype":"ci8","core:sample_rate":48000},"captures":[{"core:sample_start":0,"core:frequency":7100000}]})");meta.close();
+        QFile data(base+QStringLiteral(".sigmf-data"));QVERIFY(data.open(QIODevice::WriteOnly));
+        QCOMPARE(data.write(QByteArray(96000,'\0')),qint64(96000));data.close();
+        qw::MainWindow window;window.resize(1280,960);window.show();
+        auto* open=window.findChild<QAction*>("openSigmfAction");
+        auto* bar=window.findChild<QProgressBar*>("sigmfPlaybackProgress");
+        auto* repeat=window.findChild<QCheckBox*>("sigmfPlaybackRepeat");
+        QVERIFY(open&&bar&&repeat);QVERIFY(!bar->isVisible());QVERIFY(!repeat->isChecked());
+        repeat->setChecked(true);
+        QTimer::singleShot(0,&window,[&] {
+            auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            if(dialog) {dialog->selectFile(base+QStringLiteral(".sigmf-meta"));QMetaObject::invokeMethod(dialog,"accept",Qt::DirectConnection);}
+        });
+        open->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible(),5000);
+        QTRY_COMPARE(bar->width(),440);
+        auto* device=window.findChild<QLabel*>("deviceConnectionStatus");
+        auto* summary=window.findChild<QLabel*>("streamSummary");
+        QVERIFY(device&&summary);
+        QVERIFY(device->text().contains(QString(100,QLatin1Char('W'))));
+        QCOMPARE(device->toolTip(),device->text());
+        QCoreApplication::processEvents();
+        QCOMPARE(window.width(),1280);
+        QVERIFY(device->geometry().right()<bar->parentWidget()->geometry().left());
+        QVERIFY(bar->geometry().right()<repeat->geometry().left());
+        QTRY_VERIFY_WITH_TIMEOUT(bar->value()>0,5000);
+        QVERIFY(bar->text().contains(QLatin1Char('/')));
+        QTest::qWait(1200);QTRY_VERIFY(bar->value()<bar->maximum());
+        repeat->setChecked(false);QTRY_COMPARE_WITH_TIMEOUT(bar->value(),bar->maximum(),5000);
+        QTRY_VERIFY(!summary->text().isEmpty());
+        QCoreApplication::processEvents();
+        QVERIFY(summary->geometry().right()<bar->parentWidget()->geometry().left());
+        QVERIFY(bar->width()>=150 && bar->width()<=440);
+        window.resize(800,960);QCoreApplication::processEvents();
+        QVERIFY(bar->width()>=150 && bar->width()<440);
+        const auto translations=QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations"));
+        for(const auto* language:{"ja","de","fr"}) {
+            QTranslator translator;
+            QVERIFY(translator.load(QDir(translations).filePath(QStringLiteral("quadrawave_")+QLatin1String(language)+QStringLiteral(".qm"))));
+            summary->setText(translator.translate("qw::MainWindow","SigMF playback finished — restart from the File menu"));
+            repeat->setText(translator.translate("qw::MainWindow","Repeat"));
+            window.statusBar()->layout()->activate();
+            QVERIFY2(summary->geometry().right()<bar->parentWidget()->geometry().left(),language);
+            QVERIFY2(bar->geometry().right()<repeat->geometry().left(),language);
+            QVERIFY2(bar->parentWidget()->geometry().right()<window.statusBar()->width(),language);
+        }
+    }
+    void rfSpectrumCursorLine() {
+        qw::SpectrumWidget spectrum;spectrum.resize(600,300);
+        auto frame=std::make_shared<qw::SpectrumFrame>();frame->centerHz=7100000;frame->sampleRateHz=100000;frame->dbfs.resize(256,-80);
+        spectrum.setFrame(frame);spectrum.show();QCoreApplication::processEvents();
+        const auto plot=spectrum.plotRect();const QPoint point(qRound(plot.left()+plot.width()*0.37),qRound(plot.center().y()));
+        QEvent leave(QEvent::Leave);QApplication::sendEvent(&spectrum,&leave);
+        const auto before=spectrum.grab().toImage();
+        QMouseEvent move(QEvent::MouseMove,QPointF(point),QPointF(spectrum.mapToGlobal(point)),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(&spectrum,&move);QVERIFY(spectrum.pointerFrequency().has_value());
+        const auto after=spectrum.grab().toImage();int changed=0;
+        for(int y=static_cast<int>(std::ceil(plot.top()))+2;y<static_cast<int>(std::floor(plot.bottom()))-2;++y)
+            if(before.pixel(point.x(),y)!=after.pixel(point.x(),y))++changed;
+        QVERIFY(changed>plot.height()/4);
+        QApplication::sendEvent(&spectrum,&leave);QVERIFY(!spectrum.pointerFrequency().has_value());
+        QCOMPARE(spectrum.grab().toImage().pixel(point.x(),point.y()),before.pixel(point.x(),point.y()));
     }
     void centerSpectrum() {
         qw::SpectrumWidget spectrum;

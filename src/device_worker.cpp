@@ -249,7 +249,7 @@ void DeviceWorker::run(std::stop_token stop) {
         std::lock_guard lock(statusMutex_);
         streamStatus_ = status;
     };
-    auto halt = [&](bool drain=false) {
+    auto halt = [&](bool drain=false, bool preserveAudioRecording=false) {
         if (!session) return;
         const auto ended = Clock::now();
         std::exception_ptr failure;
@@ -257,7 +257,10 @@ void DeviceWorker::run(std::stop_token stop) {
         if (recorder) { recorder->finish(); recorder->join(); }
         if(!drain) session->config.store({});
         session->finish();
-        if(audioRecorder) {audioRecorder->finish();audioRecorder->join();session->audioRecording.store({});}
+        if(audioRecorder) {
+            if(!preserveAudioRecording) {audioRecorder->finish();audioRecorder->join();}
+            session->audioRecording.store({});
+        }
         spectrum_.store({});demodSpectrum_.store({});++demodSpectrumEpoch_;
         status.active = false;
         publish(ended); // Preserve final counters; do not include teardown time.
@@ -278,6 +281,7 @@ void DeviceWorker::run(std::stop_token stop) {
         backend->startStream();
         session = std::move(next);
         session->config.store(demodConfig);
+        if(audioRecorder && audioRecorder->status().busy()) session->audioRecording.store(audioRecorder);
         status = {};
         status.active = true;
         gap = false;
@@ -315,10 +319,15 @@ void DeviceWorker::run(std::stop_token stop) {
                 switch (result.kind) {
                 case ReadKind::EndOfStream:
                     if(!replaying) throw std::runtime_error("Unexpected end of RX stream");
-                    halt(true);
-                    demodConfig.reset();
-                    status.playbackEnded=true;
-                    publish();
+                    if(playbackRepeat_.load() && status.received>0) {
+                        halt(true,true);
+                        startIq();
+                    } else {
+                        halt(true);
+                        demodConfig.reset();
+                        status.playbackEnded=true;
+                        publish();
+                    }
                     break;
                 case ReadKind::Timeout: ++status.timeouts; break;
                 case ReadKind::Empty: ++status.zeroReads; break;

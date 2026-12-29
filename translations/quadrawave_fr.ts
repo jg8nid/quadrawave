@@ -368,6 +368,8 @@ Squelch : %7%</translation>
     </context>
     <context>
         <name>qw::MainWindow</name>
+    <message><source>Repeat</source><translation>Répéter</translation></message>
+    <message><source>%1 / %2 s</source><translation>%1 / %2 s</translation></message>
     <message><source>Sample band plans</source><translation>Exemples de plans de bandes</translation></message>
     <message><source>Region %1</source><translation>Région %1</translation></message>
     <message>
@@ -487,13 +489,13 @@ Squelch : %7%</translation>
         </message>
         <message>
             <location line="+3"></location>
-            <source>Restart SigMF playback</source>
-            <translation>Recommencer la lecture SigMF</translation>
+            <source>Play SigMF recording from beginning</source>
+            <translation>Lire l'enregistrement SigMF depuis le début</translation>
         </message>
         <message>
             <location line="+3"></location>
-            <source>Detach SigMF recording</source>
-            <translation>Détacher l'enregistrement SigMF</translation>
+            <source>Close SigMF recording</source>
+            <translation>Fermer l'enregistrement SigMF</translation>
         </message>
         <message>
             <location line="+3"></location>

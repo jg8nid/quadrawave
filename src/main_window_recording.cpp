@@ -62,7 +62,16 @@ void MainWindow::setupRecordingControls(QWidget* spectrumPanel,QVBoxLayout* spec
         formatRow->setObjectName(audio?QStringLiteral("audioFormatRow"):QStringLiteral("iqFormatRow"));
         formatRow->addWidget(new QLabel(tr("Format"),dialog));formatRow->addWidget(format,1);centerRecordingRow(formatRow);
         auto* status=new WrappingDisplay(tr("Not recording"),dialog);
-        layout->addWidget(choose);layout->addWidget(dir);layout->addLayout(formatRow);layout->addWidget(status);layout->addStretch();
+        layout->addWidget(choose);layout->addWidget(dir);layout->addLayout(formatRow);layout->addWidget(status);
+        auto* controls=new QHBoxLayout;
+        auto* detailStart=new QPushButton(tr("Start recording"),dialog);
+        auto* detailStop=new QPushButton(tr("Stop recording"),dialog);
+        detailStart->setObjectName(audio?QStringLiteral("detailStartAudioRecording"):QStringLiteral("detailStartIqRecording"));
+        detailStop->setObjectName(audio?QStringLiteral("detailStopAudioRecording"):QStringLiteral("detailStopIqRecording"));
+        controls->addWidget(detailStart);controls->addWidget(detailStop);controls->addStretch();
+        layout->addLayout(controls);layout->addStretch();
+        connect(detailStart,&QPushButton::clicked,start,&QPushButton::click);
+        connect(detailStop,&QPushButton::clicked,stop,&QPushButton::click);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok,dialog);
         buttons->setObjectName(audio?QStringLiteral("audioRecordingDetailsButtons"):QStringLiteral("iqRecordingDetailsButtons"));
         layout->addWidget(buttons);connect(buttons,&QDialogButtonBox::accepted,dialog,&QDialog::accept);
@@ -83,8 +92,8 @@ void MainWindow::setupRecordingControls(QWidget* spectrumPanel,QVBoxLayout* spec
             format->setObjectName(QStringLiteral("iqRecordingFormat"));status->setObjectName(QStringLiteral("recordingStatus"));
         }
     };
-    audioRecordingDirectory_=QSettings().value(QStringLiteral("audioRecording/directory")).toString();
-    recordingDirectory_=QSettings().value(QStringLiteral("sigmf/directory")).toString();
+    audioRecordingDirectory_=QSettings().value(QStringLiteral("audioRecording/directory"),QDir::homePath()).toString();
+    recordingDirectory_=QSettings().value(QStringLiteral("sigmf/directory"),QDir::homePath()).toString();
     makeRecordingUi(true);makeRecordingUi(false);
     spectrumLayout->addWidget(recordingControls);
     setDisplayText(audioRecordingDirLabel_,audioRecordingDirectory_.isEmpty()?tr("No recording directory selected"):QDir::toNativeSeparators(audioRecordingDirectory_));

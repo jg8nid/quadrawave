@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.22)
-project(Quadrawave VERSION 0.5.3 LANGUAGES CXX)
+project(Quadrawave VERSION 0.5.4 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -62,7 +62,7 @@ install(FILES "${pocketfft_dir}/LICENSE.md" "${pocketfft_dir}/NOTICE.txt"
     DESTINATION share/doc/quadrawave/pocketfft)
 
 set(quadrawave_common_sources
-    src/main_window.cpp src/main_window_af_filter.cpp src/main_window_band.cpp src/main_window_bookmarks.cpp src/main_window_data.cpp src/main_window_demod.cpp src/main_window_demod_spectrum.cpp src/main_window_device.cpp src/main_window_diagnostics.cpp src/main_window_language.cpp src/main_window_recording.cpp src/main_window_rf_display.cpp src/main_window_rig.cpp src/main_window_tuning.cpp src/main_window.hpp src/rig_control.cpp src/ui_language.cpp
+    src/main_window.cpp src/main_window_af_filter.cpp src/main_window_band.cpp src/main_window_bookmarks.cpp src/main_window_data.cpp src/main_window_demod.cpp src/main_window_demod_spectrum.cpp src/main_window_device.cpp src/main_window_diagnostics.cpp src/main_window_language.cpp src/main_window_recording.cpp src/main_window_playback.cpp src/main_window_rf_display.cpp src/main_window_rig.cpp src/main_window_tuning.cpp src/main_window.hpp src/rig_control.cpp src/ui_language.cpp
     src/audio_recorder.cpp src/sigmf_recorder.cpp src/sigmf_backend.cpp
     src/device_profile.cpp src/device_setting_policy.cpp src/device_worker.cpp src/tuning_controller.cpp
     src/am_demod.cpp src/fm_demod.cpp src/ssb_demod.cpp src/cw_demod.cpp src/ecss_demod.cpp src/dsp_agc.cpp

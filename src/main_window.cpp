@@ -103,14 +103,14 @@ MainWindow::MainWindow() {
             tr("SigMF recordings (*.sigmf-meta *.sigmf-data)"));
         if(!path.isEmpty()) send({Operation::OpenSigmf,0,{},path.toStdString()});
     });
-    restartSigmf_=file->addAction(tr("Restart SigMF playback"));
+    restartSigmf_=file->addAction(tr("Play SigMF recording from beginning"));
     restartSigmf_->setObjectName(QStringLiteral("restartSigmfAction"));
     connect(restartSigmf_,&QAction::triggered,this,[this] { send({Operation::RestartPlayback,0,{},{}}); });
+    closeSigmf_=file->addAction(tr("Close SigMF recording"));
+    connect(closeSigmf_,&QAction::triggered,this,[this] { send({Operation::Close,0,{},{}}); });
     resumeReceiver_=file->addAction(tr("Resume receiver"));
     resumeReceiver_->setObjectName(QStringLiteral("resumeReceiverAction"));
     connect(resumeReceiver_,&QAction::triggered,this,[this] { send({Operation::ResumeReceiver,0,{},{}}); });
-    closeSigmf_=file->addAction(tr("Detach SigMF recording"));
-    connect(closeSigmf_,&QAction::triggered,this,[this] { send({Operation::Close,0,{},{}}); });
     file->addSeparator();
     setupDataMenu(file);
     file->addSeparator();
@@ -248,10 +248,13 @@ MainWindow::MainWindow() {
     deviceStatus_ = new QLabel(tr("No receiver attached"), this);
     deviceStatus_->setObjectName(QStringLiteral("deviceConnectionStatus"));
     deviceStatus_->setTextFormat(Qt::PlainText);
+    deviceStatus_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     statusBar()->addPermanentWidget(deviceStatus_, 1);
     streamSummary_=new QLabel(this);
+    streamSummary_->setObjectName(QStringLiteral("streamSummary"));
     streamSummary_->setTextFormat(Qt::PlainText);
     statusBar()->addPermanentWidget(streamSummary_);
+    setupPlaybackControls();
     worker_ = std::make_unique<DeviceWorker>([this](Reply reply) {
         // Queue a copyable value to the GUI event loop; never access widgets here.
         QMetaObject::invokeMethod(this, [this, reply = std::move(reply)]() mutable { receive(std::move(reply)); }, Qt::QueuedConnection);
@@ -443,6 +446,9 @@ void MainWindow::refreshControls() {
     audioRecordingFormat_->setEnabled(!busy_ && !audioRecordingBusy);
     startAudioRecording_->setEnabled(!busy_ && !audioRecordingBusy && !audioRecordingDirectory_.isEmpty() && worker_ && worker_->streamStatus().demod.active);
     stopAudioRecording_->setEnabled(!busy_ && audioRecordingPhase_==RecordingPhase::Recording);
+    for(const auto& pair: {std::pair{"detailStartAudioRecording",startAudioRecording_},std::pair{"detailStopAudioRecording",stopAudioRecording_},
+                           std::pair{"detailStartIqRecording",startRecording_},std::pair{"detailStopIqRecording",stopRecording_}})
+        findChild<QPushButton*>(QString::fromLatin1(pair.first))->setEnabled(pair.second->isEnabled());
     for (auto* control : stoppedOnlyControls_) control->setEnabled(!recordingBusy && !control->property("settingReadOnly").toBool());
     startDemod_->setEnabled(!busy_ && (streaming_ || (playback && playbackEnded_)) && !demodRunning_);
     stopDemod_->setEnabled(!busy_ && demodRunning_);
@@ -568,6 +574,7 @@ void MainWindow::receive(Reply reply) {
         connection += QStringLiteral(" · ") + fixedDecimal(*reply.device->tuning.sampleRateHz / 1e6) + QStringLiteral(" MS/s");
     }
     deviceStatus_->setText(connection);
+    deviceStatus_->setToolTip(connection);
     statusBar()->showMessage(reply.error.empty() ? tr("Ready") : tr("Device operation failed"));
     if(rigControl_) rigControl_->complete(reply.error.empty()?0:-1);
     if(bookmarkTune && reply.error.empty() && opened_) applyBookmarkSettings(*bookmarkTune);
@@ -677,8 +684,9 @@ void MainWindow::renderStreamStatus() {
     }
     else if (state.active) iqStatus_->setText(tr("Receiving CF32 IQ — automatic while receiver is attached"));
     else iqStatus_->setText(tr("Stopped"));
-    streamSummary_->setText(!state.error.empty() || state.playbackEnded || (deviceSnapshot_ && deviceSnapshot_->playback)
-        ? iqStatus_->text() : state.active ? tr("IQ receiving") : tr("Stopped"));
+    updatePlaybackControls(state);
+    streamSummary_->setText(!state.error.empty() || state.playbackEnded ? iqStatus_->text()
+        : (deviceSnapshot_ && deviceSnapshot_->playback) ? QString() : state.active ? tr("IQ receiving") : tr("Stopped"));
     streamSummary_->setToolTip(iqStatus_->text());
     iqCounters_->setText(tr("Received: %1 · Consumed: %2 · IQ RMS: %3\n"
                            "Rate (recent): %4 MS/s · Average: %5 MS/s · Elapsed: %6 s\n"
