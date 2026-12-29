@@ -11,6 +11,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <memory>
+#include <functional>
 
 class QComboBox;
 class QCheckBox;
@@ -22,6 +23,7 @@ class QLabel;
 class QLineEdit;
 class QScrollArea;
 class QSlider;
+class QSplitter;
 class QSpinBox;
 class QButtonGroup;
 class QFormLayout;
@@ -37,6 +39,7 @@ inline constexpr int defaultWfmBandwidthHz=150000;
 class FrequencyEdit;
 class SpectrumWidget;
 class SMeterWidget;
+class WaterfallWidget;
 class MainWindow final : public QMainWindow {
     Q_OBJECT
 public:
@@ -50,6 +53,17 @@ private:
     void renderSettings(const std::optional<Snapshot>& snapshot);
     void refreshControls();
     void renderTuning(const std::optional<TuningState>& state);
+    struct RfDisplay {
+        QWidget* panel;
+        QVBoxLayout* layout;
+        QWidget* waterfallPanel;
+        WaterfallWidget* waterfall;
+        QComboBox* fftSize;
+        QComboBox* fftWindow;
+    };
+    void setupTuning(QWidget* central,QVBoxLayout* outer);
+    void connectTuning();
+    RfDisplay setupRfDisplay(QSplitter* split,int initialHeight);
     void submitTuning();
     void submitDemod();
     Command demodCommand(DemodMode mode,double bandwidth) const;
@@ -61,6 +75,8 @@ private:
     void renderRecordingStatus(const StreamStatus& state);
     void setupRecordingControls(QWidget* spectrumPanel,QVBoxLayout* spectrumLayout);
     void setupDeviceSettings(QMenu* file);
+    QDialog* setupDiagnostics(QWidget* central);
+    void setupRigMenu();
     void updateSpectrumPassband(const DemodStatus* applied=nullptr);
     void syncSsbCutControls();
     void updateSsbCutWidth(int width);
@@ -68,6 +84,9 @@ private:
     void applyPendingDemodBandwidth();
     void setupLanguageMenu();
     void refreshAudioSinks();
+    void setupDemodControls(QWidget* controls,QVBoxLayout* controlLayout,QMenu* file);
+    std::function<void()> setupDemodSpectrum(QWidget* controls,QVBoxLayout* controlLayout,QMenu* viewMenu,int availableHeight);
+    void setupAfFilter(QMenu* file);
     void loadAfFilterSettings();
     void saveAfFilterSettings();
     void rebuildBandCombo();
@@ -75,6 +94,7 @@ private:
     void qsyBand(const QString& id);
     void applyBandMode(const BandPlan& band);
     void applyBandView();
+    void setupBookmarks(QMenu* bookmarksMenu);
     void addCurrentBookmark();
     void manageBookmarks();
     void recallBookmark(const Bookmark& bookmark);
@@ -82,6 +102,7 @@ private:
     void refreshBookmarkList();
     void editBookmark(int index);
     void deleteBookmark(int index);
+    void setupDataMenu(QMenu* file);
     void exportData(TransferKind kind);
     void importData(TransferKind kind);
     void importFile(TransferKind kind,const QString& path);

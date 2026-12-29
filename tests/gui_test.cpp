@@ -65,6 +65,7 @@
 #include <QTest>
 #include <tuple>
 #include <limits>
+#include <numbers>
 #include <bit>
 #include <cmath>
 #include <thread>
@@ -107,6 +108,36 @@ public:
         std::fill_n(samples.begin(),count,qw::IqSample{0.1f,0});return {qw::ReadKind::Samples,count};
     }
     void stopStream() override {}
+};
+
+// Models a stationary RF carrier: its IQ frequency changes when the tuner retunes.
+class FixedCarrierBackend final : public qw::Backend {
+    double center_=100000000, phase_=0;
+public:
+    static constexpr double station=100000000, rate=256000;
+    std::vector<qw::DeviceInfo> scan() override { return {{"Fixed carrier", ""}}; }
+    void open(std::size_t) override {}
+    void close() override {}
+    void selectChannel(std::size_t) override {}
+    qw::Snapshot snapshot() override {
+        qw::Snapshot s;s.deviceName="Fixed carrier";s.channelCount=1;
+        s.tuning.centerHz=center_;s.tuning.sampleRateHz=rate;s.tuning.centerRanges={{100000,200000000,0}};return s;
+    }
+    void write(const std::string&,const std::string&) override {}
+    void refreshLiveSettings(qw::Snapshot&) override {}
+    void setCenterFrequency(double hz) override {center_=hz;}
+    void startStream() override {phase_=0;}
+    void stopStream() override {}
+    qw::ReadResult readStream(std::span<qw::IqSample> samples) override {
+        constexpr std::size_t count=1024;
+        const double step=2*std::numbers::pi*(station-center_+5)/rate;
+        for(std::size_t i=0;i<count;++i) {
+            samples[i]=std::polar(0.25f,static_cast<float>(phase_));
+            phase_=std::remainder(phase_+step,2*std::numbers::pi);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        return {qw::ReadKind::Samples,count};
+    }
 };
 
 // Reconstructed smoke tests. The older Git version is retained in tests/legacy;
@@ -170,12 +201,26 @@ private slots:
         auto* apply=window.findChild<QPushButton*>("centerOnReceiveButton");
         QVERIFY(side&&mode&&apply);QCOMPARE(side->count(),3);
         QCOMPARE(side->itemText(0),QStringLiteral("DSB"));QCOMPARE(side->itemText(1),QStringLiteral("USB"));QCOMPARE(side->itemText(2),QStringLiteral("LSB"));
-        QCOMPARE(apply->text(),QStringLiteral("Clear frequency offset"));
+        QCOMPARE(mode->currentData().toInt(),static_cast<int>(qw::OffsetMode::Auto));
+        QCOMPARE(apply->text(),QStringLiteral("Apply IQ frequency offset"));
         mode->setCurrentIndex(mode->findData(static_cast<int>(qw::OffsetMode::Auto)));
         QCOMPARE(apply->text(),QStringLiteral("Apply IQ frequency offset"));
         mode->setCurrentIndex(mode->findData(static_cast<int>(qw::OffsetMode::Off)));
         QCOMPARE(apply->text(),QStringLiteral("Clear frequency offset"));
         for(const auto* name:{"exportSettings","exportBookmarks","exportBands","importSettings","importBookmarks","importBands"})QVERIFY(window.findChild<QAction*>(name));
+    }
+    void iqOffsetDefaultAndPersistence() {
+        const auto key=QStringLiteral("tuning/offsetMode");
+        for(const auto mode:{qw::OffsetMode::Off,qw::OffsetMode::Auto,qw::OffsetMode::Fixed}) {
+            QSettings().setValue(key,static_cast<int>(mode));
+            qw::MainWindow window;
+            auto* combo=window.findChild<QComboBox*>("iqOffsetMode");QVERIFY(combo);
+            QCOMPARE(combo->currentData().toInt(),static_cast<int>(mode));
+        }
+        QSettings().remove(key);
+        qw::MainWindow window;
+        auto* combo=window.findChild<QComboBox*>("iqOffsetMode");QVERIFY(combo);
+        QCOMPARE(combo->currentData().toInt(),static_cast<int>(qw::OffsetMode::Auto));
     }
     void sidebandButtonsAndBandwidth() {
         QSettings().setValue(QStringLiteral("audio/sink"),QStringLiteral("null"));
@@ -204,7 +249,7 @@ private slots:
         QVERIFY(high->isEnabled()&&low->isEnabled());low->setValue(200);high->setValue(3500);
         QTRY_VERIFY_WITH_TIMEOUT(spectrum->receivePassband() && std::abs(spectrum->receivePassband()->second-spectrum->receivePassband()->first-3300)<0.1,10000);
         QCOMPARE(low->value(),200);QCOMPARE(high->value(),3500);
-        auto* highEdit=high->findChild<QLineEdit*>();QVERIFY(highEdit);window.activateWindow();QApplication::setActiveWindow(&window);highEdit->setFocus();QVERIFY(highEdit->hasFocus());highEdit->selectAll();QTest::keyClicks(highEdit,"3450");
+        auto* highEdit=high->findChild<QLineEdit*>();QVERIFY(highEdit);window.activateWindow();QTRY_COMPARE(QApplication::activeWindow(),static_cast<QWidget*>(&window));highEdit->setFocus();QVERIFY(highEdit->hasFocus());highEdit->selectAll();QTest::keyClicks(highEdit,"3450");
         QTRY_VERIFY_WITH_TIMEOUT(spectrum->receivePassband() && std::abs(spectrum->receivePassband()->second-spectrum->receivePassband()->first-3250)<0.1,10000);
         QCOMPARE(high->value(),3450);QVERIFY(highEdit->hasFocus());
         QTRY_VERIFY(cw->isEnabled());cw->click();QTRY_VERIFY(status->text().startsWith(QStringLiteral("CW ·")));QTRY_VERIFY(stop->isEnabled());
@@ -228,9 +273,9 @@ private slots:
         action->trigger();QTRY_VERIFY(dock->isVisible());dock->showMinimized();QTRY_VERIFY(dock->isMinimized());
         action->trigger();QTRY_VERIFY(!dock->isMinimized());QVERIFY(dock->isVisible());QVERIFY(action->isChecked());
         dock->showMinimized();QTRY_VERIFY(dock->isMinimized());dock->close();QVERIFY(!dock->isVisible());QVERIFY(!action->isChecked());
-        window.activateWindow();QApplication::setActiveWindow(&window);
+        window.activateWindow();QTRY_COMPARE(QApplication::activeWindow(),static_cast<QWidget*>(&window));
         QTest::keyClick(&window,Qt::Key_D,Qt::ControlModifier);QTRY_VERIFY(dock->isVisible());
-        dock->activateWindow();QApplication::setActiveWindow(dock);
+        dock->activateWindow();QTRY_COMPARE(QApplication::activeWindow(),static_cast<QWidget*>(dock));
         QTest::keyClick(dock,Qt::Key_D,Qt::ControlModifier);QTRY_VERIFY(!dock->isVisible());
     }
     void diagnosticsWindow() {
@@ -574,9 +619,9 @@ private slots:
         qw::MainWindow window;window.show();
         auto* action=window.findChild<QAction*>("afFilterAction");auto* dialog=window.findChild<QDialog*>("afFilterDialog");
         auto* low=window.findChild<QSpinBox*>("afFilterLow");QVERIFY(action&&dialog&&low);
-        window.activateWindow();QApplication::setActiveWindow(&window);
+        window.activateWindow();QTRY_COMPARE(QApplication::activeWindow(),static_cast<QWidget*>(&window));
         QTest::keyClick(&window,Qt::Key_L,Qt::ControlModifier);QTRY_VERIFY(dialog->isVisible());QVERIFY(action->isChecked());
-        auto* edit=low->findChild<QLineEdit*>();QVERIFY(edit);dialog->activateWindow();QApplication::setActiveWindow(dialog);edit->setFocus();
+        auto* edit=low->findChild<QLineEdit*>();QVERIFY(edit);dialog->activateWindow();QTRY_COMPARE(QApplication::activeWindow(),static_cast<QWidget*>(dialog));edit->setFocus();
         QTest::keyClick(edit,Qt::Key_A,Qt::ControlModifier);QVERIFY(edit->hasSelectedText());
         QTest::keyClick(edit,Qt::Key_L,Qt::ControlModifier);QTRY_VERIFY(!dialog->isVisible());QVERIFY(!action->isChecked());
     }
@@ -798,10 +843,10 @@ private slots:
         auto* show=window.findChild<QAction*>("showBookmarkList");QVERIFY(show);
         QVERIFY(show->isCheckable());
         QCOMPARE(show->shortcut(),QKeySequence(QStringLiteral("Ctrl+B")));
-        window.activateWindow();QApplication::setActiveWindow(&window);
+        window.activateWindow();QTRY_COMPARE(QApplication::activeWindow(),static_cast<QWidget*>(&window));
         QTest::keyClick(&window,Qt::Key_B,Qt::ControlModifier);
         QTRY_VERIFY(bookmarkWindow->isVisible());QVERIFY(show->isChecked());QVERIFY(window.isEnabled());
-        bookmarkWindow->activateWindow();QApplication::setActiveWindow(bookmarkWindow);
+        bookmarkWindow->activateWindow();QTRY_COMPARE(QApplication::activeWindow(),static_cast<QWidget*>(bookmarkWindow));
         QTest::keyClick(bookmarkWindow,Qt::Key_B,Qt::ControlModifier);QTRY_VERIFY(!bookmarkWindow->isVisible());QVERIFY(!show->isChecked());
         show->trigger();QTRY_VERIFY(bookmarkWindow->isVisible());bookmarkWindow->showMinimized();QTRY_VERIFY(bookmarkWindow->isMinimized());
         show->trigger();QTRY_VERIFY(!bookmarkWindow->isMinimized());QVERIFY(bookmarkWindow->isVisible());QVERIFY(show->isChecked());
@@ -947,6 +992,28 @@ private slots:
         QTRY_COMPARE(worker.streamStatus().demod.dspAgcMode,qw::DspAgcMode::Middle);
         worker.setDspAgc(qw::DemodMode::AM,qw::DspAgcMode::Slow);
         QTRY_COMPARE(worker.streamStatus().demod.dspAgcMode,qw::DspAgcMode::Slow);
+    }
+    void ecssCarrierSurvivesIqOffsetToggle() {
+        std::optional<qw::Reply> reply;QObject receiver;
+        qw::DeviceWorker worker([&](qw::Reply result) {
+            QMetaObject::invokeMethod(&receiver,[&reply,result=std::move(result)]() mutable {reply=std::move(result);},Qt::QueuedConnection);
+        },{},[]{return std::make_unique<FixedCarrierBackend>();});
+        worker.submit({qw::Operation::Scan});QTRY_VERIFY(reply.has_value());
+        reply.reset();worker.submit({qw::Operation::Open,0});QTRY_VERIFY(reply && reply->device);
+        reply.reset();qw::Command start{qw::Operation::StartDemod,0,{},"null"};
+        start.mode=qw::DemodMode::ECSS;start.bandwidthHz=10000;
+        worker.submit(start);QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(worker.streamStatus().demod.carrierLocked,10000);
+        for(const auto mode:{qw::OffsetMode::Auto,qw::OffsetMode::Off}) {
+            reply.reset();qw::Command apply{qw::Operation::CenterOnReceive};apply.offsetMode=mode;
+            worker.submit(apply);QTRY_VERIFY(reply.has_value());QVERIFY2(reply->error.empty(),reply->error.c_str());
+            QVERIFY(reply->tuning && reply->tuning->receiveHz && reply->tuning->centerHz);
+            QCOMPARE(*reply->tuning->receiveHz,FixedCarrierBackend::station);
+            if(mode==qw::OffsetMode::Auto)QVERIFY(std::abs(*reply->tuning->centerHz-FixedCarrierBackend::station)>5000);
+            else QCOMPARE(*reply->tuning->centerHz,FixedCarrierBackend::station);
+            QTRY_VERIFY_WITH_TIMEOUT(worker.streamStatus().demod.active && worker.streamStatus().demod.carrierLocked,10000);
+            QVERIFY(std::abs(worker.streamStatus().demod.carrierOffsetHz-5)<3);
+        }
     }
     void autoSamplingBoundaryAndRecording() {
         QTemporaryDir dir;QVERIFY(dir.isValid());
@@ -1582,7 +1649,7 @@ private slots:
         QVERIFY(action&&dock&&scan&&open&&close);action->trigger();
         QTRY_VERIFY(scan->isEnabled());scan->click();QTRY_VERIFY(open->isEnabled());open->click();QTRY_VERIFY(close->isEnabled());
         auto* slider=window.findChild<QSlider*>("gain");QVERIFY(slider&&slider->isEnabled());
-        dock->activateWindow();QApplication::setActiveWindow(dock);slider->setFocus();QVERIFY(slider->hasFocus());
+        dock->activateWindow();QTRY_COMPARE(QApplication::activeWindow(),static_cast<QWidget*>(dock));slider->setFocus();QVERIFY(slider->hasFocus());
         const auto step=[&](Qt::Key key,const QString& expected) {
             QPointer<QSlider> previous=window.findChild<QSlider*>("gain");QVERIFY(previous&&previous->hasFocus());
             QTest::keyClick(previous,key);QTRY_VERIFY_WITH_TIMEOUT(previous.isNull(),5000);
@@ -1603,7 +1670,7 @@ private slots:
         auto* timer=slider->parentWidget()->findChild<QTimer*>();QVERIFY(timer);
         QPointer<QSlider> previous=slider;slider->setValue(slider->value()+1);timer->stop();
         QVERIFY(QMetaObject::invokeMethod(timer,"timeout",Qt::DirectConnection));
-        window.activateWindow();QApplication::setActiveWindow(&window);
+        window.activateWindow();QTRY_COMPARE(QApplication::activeWindow(),static_cast<QWidget*>(&window));
         QTRY_VERIFY_WITH_TIMEOUT(previous.isNull(),5000);
         auto* current=window.findChild<QSlider*>("gain");QVERIFY(current);QVERIFY(!current->hasFocus());
         QCOMPARE(QApplication::activeWindow(),static_cast<QWidget*>(&window));
@@ -1742,6 +1809,9 @@ private slots:
         }
     }
     void audioRecordingFollowsVolume() {
+        // The simulated carrier is always 10 kHz above its IQ center.
+        // Keep the known center for this audio-level test.
+        QSettings().setValue(QStringLiteral("tuning/offsetMode"),static_cast<int>(qw::OffsetMode::Off));
         QTemporaryDir dir;QVERIFY(dir.isValid());QSettings().setValue(QStringLiteral("audioRecording/directory"),dir.path());
         qw::MainWindow window;window.show();
         auto* scan=window.findChild<QPushButton*>("scanButton");auto* open=window.findChild<QPushButton*>("openButton");

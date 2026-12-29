@@ -3,6 +3,15 @@
 
 #include "main_window.hpp"
 #include "demod_bandwidth.hpp"
+#include <QAction>
+#include <QInputDialog>
+#include <QLabel>
+#include <QMenuBar>
+#include <QMenu>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QStatusBar>
+#include <QTimer>
 #include <QComboBox>
 #include <QSlider>
 #include <cmath>
@@ -206,4 +215,48 @@ std::optional<RigResponse> MainWindow::rigRequest(const RigRequest& req) {
     }
     return error(-4);
 }
+void MainWindow::setupRigMenu() {
+    auto* rigMenu=menuBar()->addMenu(tr("&Remote control"));
+    auto* rigAction=rigMenu->addAction(tr("Enable Hamlib control (localhost)"));
+    rigAction->setObjectName(QStringLiteral("rigControlAction"));
+    rigAction->setCheckable(true);
+    auto* rigPortAction=rigMenu->addAction(tr("Hamlib port: %1…").arg(QSettings().value(QStringLiteral("rigctl/port"),4532).toUInt()));
+    rigPortAction->setObjectName(QStringLiteral("rigPortAction"));
+    rigPortAction->setToolTip(tr("Stop Hamlib control before changing the listening port."));
+    connect(rigPortAction,&QAction::triggered,this,[this,rigPortAction] {
+        auto* dialog=new QInputDialog(this);
+        dialog->setObjectName(QStringLiteral("rigPortDialog"));
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowModality(Qt::WindowModal);
+        dialog->setWindowTitle(tr("Hamlib listening port"));
+        dialog->setLabelText(tr("TCP port (localhost only)"));
+        dialog->setInputMode(QInputDialog::IntInput);
+        dialog->setIntRange(1,65535);
+        dialog->setIntValue(std::clamp(QSettings().value(QStringLiteral("rigctl/port"),4532).toInt(),1,65535));
+        connect(dialog,&QInputDialog::intValueSelected,this,[rigPortAction](int port) {
+            QSettings().setValue(QStringLiteral("rigctl/port"),port);
+            rigPortAction->setText(tr("Hamlib port: %1…").arg(port));
+        });
+        dialog->open();
+    });
+    connect(rigAction,&QAction::toggled,this,[this,rigAction,rigPortAction](bool enabled) {
+        if(!enabled) { QSettings().setValue(QStringLiteral("rigctl/enabled"),false);rigControl_->stop(); rigPortAction->setEnabled(true); return; }
+        QSettings settings;
+        const auto port=settings.value(QStringLiteral("rigctl/port"),4532).toUInt();
+        if(port>65535 || !rigControl_->start(static_cast<quint16>(port))) {
+            const QSignalBlocker blocker(rigAction); rigAction->setChecked(false);
+            mainError_->setText(tr("Hamlib control could not listen: %1").arg(rigControl_->errorString()));
+            mainError_->show();
+            rigPortAction->setEnabled(true);
+        } else {
+            QSettings().setValue(QStringLiteral("rigctl/enabled"),true);
+            rigPortAction->setEnabled(false);
+            mainError_->hide();
+            statusBar()->showMessage(tr("Hamlib control: 127.0.0.1:%1").arg(rigControl_->port()));
+        }
+    });
+    if(QSettings().value(QStringLiteral("rigctl/enabled"),false).toBool())
+        QTimer::singleShot(0,this,[rigAction]{rigAction->setChecked(true);});
+}
+
 }
