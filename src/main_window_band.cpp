@@ -35,6 +35,7 @@ void MainWindow::syncActiveBand() {
     if(current==bands_.end()) explicitBandId_.clear();
     const BandPlan* chosen=current!=bands_.end()?&*current:rounded?bandAt(bands_,*rounded):nullptr;
     activeBandId_=chosen?chosen->id:QString{};
+    spectrumWidget_->setActiveBandId(activeBandId_);
     if(chosen && rounded) {
         auto found=std::find_if(bands_.begin(),bands_.end(),[this](const BandPlan& b){return b.id==activeBandId_;});
         if(found!=bands_.end() && found->lastHz!=rounded) {found->lastHz=rounded;saveBandPlans(bands_);}

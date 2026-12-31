@@ -966,6 +966,51 @@ private slots:
         QApplication::sendEvent(&spectrum,&leave);QVERIFY(!spectrum.pointerFrequency().has_value());
         QCOMPARE(spectrum.grab().toImage().pixel(point.x(),point.y()),before.pixel(point.x(),point.y()));
     }
+    void rfSpectrumFrequencyTicks() {
+        qw::SpectrumWidget spectrum;spectrum.resize(900,300);
+        auto frame=std::make_shared<qw::SpectrumFrame>();frame->centerHz=7100000;frame->sampleRateHz=200000;frame->dbfs.resize(256,-80);
+        spectrum.setFrame(frame);spectrum.setReceiveFrequency(7100000);
+        qw::BandPlan band;band.id="coarse";band.name="Test";band.lowHz=7000000;band.highHz=7200000;band.originHz=7000000;band.stepHz=5000;
+        const auto check=[&](qint64 base,qint64 origin,int decimals,double rx) {
+            const auto ticks=spectrum.frequencyTicks();
+            QVERIFY(!ticks.isEmpty());
+            int rxCount=0;
+            for(int i=0;i<ticks.size();++i) {
+                const auto& tick=ticks[i];
+                QVERIFY(tick.rect.left()>=0 && tick.rect.right()<=spectrum.width());
+                QCOMPARE(tick.label.section('.',1).size(),decimals);
+                if(tick.receive) {++rxCount;QCOMPARE(tick.hz,rx);}
+                else QCOMPARE((std::llround(tick.hz)-origin)%base,0);
+                if(i) {
+                    QVERIFY(ticks[i-1].hz<tick.hz);
+                    QVERIFY(ticks[i-1].rect.right()+7.9<=tick.rect.left());
+                }
+            }
+            QCOMPARE(rxCount,1);
+        };
+        spectrum.setBandPlans({band});spectrum.setActiveBandId(band.id);
+        check(5000,band.originHz,3,7100000);
+        band.stepHz=9000;spectrum.setBandPlans({band});spectrum.setReceiveFrequency(7108000);
+        check(9000,band.originHz,3,7108000);
+        band.stepHz=12500;spectrum.setBandPlans({band});spectrum.setReceiveFrequency(7112500);
+        check(12500,band.originHz,4,7112500);
+        spectrum.setZoomFactor(4);spectrum.resize(330,300);
+        check(12500,band.originHz,4,7112500);
+        band.stepHz=2500;spectrum.setBandPlans({band});spectrum.setReceiveFrequency(7113000);
+        check(1000,0,3,7113000);
+        auto overlapping=band;overlapping.id="other";overlapping.stepHz=12500;overlapping.priority=10;
+        spectrum.setBandPlans({band,overlapping});
+        check(1000,0,3,7113000); // Explicit active band wins the overlap.
+        spectrum.setActiveBandId(overlapping.id);
+        check(12500,overlapping.originHz,4,7113000);
+        spectrum.setBandPlans({});spectrum.setReceiveFrequency(7113250);
+        check(1000,0,3,7113250);
+        const auto ticks=spectrum.frequencyTicks();
+        const auto rx=std::find_if(ticks.begin(),ticks.end(),[](const auto& tick){return tick.receive;});
+        QVERIFY(rx!=ticks.end());QCOMPARE(rx->label,QStringLiteral("≈7.113"));
+        spectrum.setReceiveFrequency({});
+        for(const auto& tick:spectrum.frequencyTicks()) QVERIFY(!tick.receive);
+    }
     void centerSpectrum() {
         qw::SpectrumWidget spectrum;
         using Result=qw::SpectrumWidget::CenterResult;

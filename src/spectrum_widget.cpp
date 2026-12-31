@@ -57,6 +57,72 @@ QRectF SpectrumWidget::plotRect() const {
 }
 int SpectrumWidget::bandStripHeight() const {return bands_.isEmpty()?0:fontMetrics().height()+4;}
 void SpectrumWidget::setBandPlans(BandPlans bands) {bands_=std::move(bands);update();}
+void SpectrumWidget::setActiveBandId(const QString& id) {
+    if(activeBandId_==id) return;
+    activeBandId_=id;update();
+}
+QVector<SpectrumWidget::FrequencyTick> SpectrumWidget::frequencyTicks() const {
+    QVector<FrequencyTick> ticks;
+    const auto visible=visibleBand();
+    const auto plot=plotRect();
+    if(!visible || plot.width()<10 || plot.height()<10) return ticks;
+    const auto [lo,hi]=*visible;
+    const double span=hi-lo;
+    if(!std::isfinite(lo) || !std::isfinite(hi) || span<=0) return ticks;
+
+    // Use the same selected band as the tuning controls, including explicit
+    // selections in overlapping band plans. Otherwise use whole kHz ticks.
+    const BandPlan* active=nullptr;
+    if(receiveHz_ && std::isfinite(*receiveHz_) && *receiveHz_>=0 && *receiveHz_<=maxBandHz) {
+        const auto hz=std::llround(*receiveHz_);
+        const auto chosen=std::find_if(bands_.begin(),bands_.end(),[&](const BandPlan& b){return b.id==activeBandId_ && b.contains(hz);});
+        active=chosen!=bands_.end()?&*chosen:bandAt(bands_,hz);
+    }
+    const bool channelGrid=active && active->stepHz>=5000;
+    const qint64 base=channelGrid?active->stepHz:1000;
+    const qint64 origin=channelGrid?active->originHz%base:0;
+    // Integer-kHz steps need just three MHz decimals. Fractional-kHz
+    // channel grids (e.g. 12.5 kHz or an offset origin) need extra digits.
+    int decimals=3;
+    for(qint64 unit=1000;unit>1 && (base%unit || origin%unit);unit/=10) ++decimals;
+    const double unit=std::pow(10.,6-decimals);
+    const auto text=[&](double hz){return QString::number(hz/1e6,'f',decimals);};
+    const auto fm=fontMetrics();
+    const double top=plot.bottom()+bandStripHeight()+2;
+    constexpr double gap=8;
+    const auto add=[&](double hz,bool receive) {
+        QString label=text(hz);
+        // The exact tuning remains in the frequency control; mark a rounded
+        // receive label rather than implying an off-grid frequency is exact.
+        if(receive && std::abs(hz-std::round(hz/unit)*unit)>0.01) label.prepend(QStringLiteral("≈"));
+        const double w=fm.horizontalAdvance(label)+2.;
+        if(w>width()) return;
+        const double px=plot.left()+(hz-lo)/span*plot.width();
+        const QRectF rect(std::clamp(px-w/2,0.,width()-w),top,w,fm.height());
+        for(const auto& tick:ticks)
+            if(tick.rect.adjusted(-gap,0,gap,0).intersects(rect)) return;
+        ticks.append({hz,rect,label,receive});
+    };
+    const bool rxVisible=receiveHz_ && *receiveHz_>=lo && *receiveHz_<=hi;
+    if(rxVisible) add(*receiveHz_,true);
+
+    // Choose a readable 1/2/5 multiple of the base step and keep grid lines
+    // aligned with their labels, rather than spacing labels at arbitrary Hz.
+    const double labelWidth=std::max(fm.horizontalAdvance(text(lo)),fm.horizontalAdvance(text(hi)))+2.+gap;
+    const double baseHz=static_cast<double>(base), originHz=static_cast<double>(origin);
+    const double ideal=std::max(1.,span/plot.width()*labelWidth/baseHz);
+    const double magnitude=std::pow(10.,std::floor(std::log10(ideal)));
+    const double normalized=ideal/magnitude;
+    const double interval=baseHz*magnitude*(normalized<=1?1:normalized<=2?2:normalized<=5?5:10);
+    // Centre the major grid around the nearest valid base tick to RX when
+    // visible, without moving the underlying channel raster.
+    const double anchor=rxVisible?originHz+std::round((*receiveHz_-originHz)/baseHz)*baseHz:originHz;
+    const double first=std::ceil((lo-anchor)/interval);
+    const double last=std::floor((hi-anchor)/interval);
+    for(double i=first;i<=last;++i) add(anchor+i*interval,false);
+    std::sort(ticks.begin(),ticks.end(),[](const FrequencyTick& a,const FrequencyTick& b){return a.hz<b.hz;});
+    return ticks;
+}
 void SpectrumWidget::setBookmarks(QVector<Bookmark> bookmarks) {bookmarks_=std::move(bookmarks);update();}
 void SpectrumWidget::setBookmarksVisible(bool visible) {bookmarksVisible_=visible;update();}
 QVector<SpectrumWidget::BookmarkLabel> SpectrumWidget::bookmarkLabels() const {
@@ -396,18 +462,16 @@ void SpectrumWidget::paintEvent(QPaintEvent*) {
         p.setPen(QColor("#30414d")); p.drawLine(QPointF(plot.left(),y(db)),QPointF(plot.right(),y(db)));
         p.setPen(QColor("#aebcc7")); p.drawText(QRectF(0,y(db)-fm.height()/2.,left-5,fm.height()),Qt::AlignRight|Qt::AlignVCenter,QString::number(db,'f',step<1?1:0));
     }
-    const int divisions=std::clamp(static_cast<int>(plot.width()/(fm.horizontalAdvance(QStringLiteral("1000.000000"))+10)),2,8);
-    const double labelStep=span/divisions/1e6;
-    const int decimals=std::clamp(static_cast<int>(std::ceil(-std::log10(labelStep)))+1,3,9);
-    for(int i=0;i<=divisions;++i) {
-        const double ratio=static_cast<double>(i)/divisions;
-        const auto px=plot.left()+ratio*plot.width();
-        p.setPen(QColor("#30414d")); p.drawLine(QPointF(px,plot.top()),QPointF(px,plot.bottom()));
-        const auto label=QString::number((lo+ratio*span)/1e6,'f',decimals);
-        const double w=fm.horizontalAdvance(label)+2.;
-        const auto lx=std::clamp(px-w/2,0.,std::max(0.,width()-w));
-        p.setPen(QColor("#aebcc7")); p.drawText(QRectF(lx,plot.bottom()+bandStripHeight()+2,w,fm.height()),Qt::AlignCenter,label);
+    for(const auto& tick:frequencyTicks()) {
+        const auto px=x(tick.hz);
+        // Preserve the short carrier marker instead of covering the
+        // receive signal with a full-height highlighted line.
+        p.setPen(QColor(tick.receive?"#ffc45c":"#30414d"));
+        p.drawLine(QPointF(px,tick.receive?plot.bottom()-5:plot.top()),QPointF(px,plot.bottom()));
+        p.setPen(QColor(tick.receive?"#ffc45c":"#aebcc7"));
+        p.drawText(tick.rect,Qt::AlignCenter,tick.label);
     }
+    p.setPen(QColor("#aebcc7"));
     p.drawText(QRectF(plot.left(),plot.bottom()+bandStripHeight()+fm.height()+2,plot.width(),fm.height()),Qt::AlignCenter,
         tr("MHz · FFT %1 · bin %2 Hz").arg(size).arg(binHz,0,'g',5));
     p.save(); p.setClipRect(plot);

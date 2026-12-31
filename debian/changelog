@@ -1,3 +1,11 @@
+quadrawave (0.5.5-1) unstable; urgency=medium
+
+  * Align RF spectrum frequency ticks with the active band plan.
+  * Prioritize the receive-frequency label and avoid overlapping tick labels.
+  * Document the RTL-SDR Blog V3 and automatic direct sampling support.
+
+ -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Fri, 01 Jan 2027 01:45:35 +0900
+
 quadrawave (0.5.4-1) unstable; urgency=medium
 
   * Improve recording controls and SigMF playback.

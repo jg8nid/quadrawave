@@ -46,6 +46,7 @@ Use **File → AF filter settings** or **Ctrl+L** to show or hide the settings w
 ## Spectrum and waterfall
 
 - Set **FFT points**, **Window**, and **Zoom** above the spectrum. Select **Entire band** to view the active band when possible.
+- RF frequency-axis ticks follow the active band’s step and origin for steps of at least 5 kHz; otherwise they use whole-kHz positions. The interval increases in multiples of the base step as space becomes limited. The visible receive frequency is highlighted and takes priority over overlapping ticks; a rounded receive label is marked with ≈. Tuning precision and the cursor readout are unchanged.
 - Select **Center on receive frequency** to center the spectrum and waterfall on the receive frequency. If the current view would extend beyond the sampled IQ bandwidth, increase the zoom or change the IQ frequency offset. Select a zoom factor before centering from the entire-band view.
 - Move the pointer over the RF spectrum to see a vertical cursor and its frequency. Click to tune, scroll to zoom around the pointer, and drag horizontally to pan. Drag a receive-passband edge to adjust the filter.
 - Right-click the dB scale on the left side of the spectrum to set the minimum or maximum level, or reset the range to −120 to 0 dBFS/bin. The range is saved.

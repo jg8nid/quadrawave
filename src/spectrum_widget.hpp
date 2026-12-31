@@ -23,6 +23,9 @@ public:
     void setZoomFactor(int factor);
     void setBandView(std::optional<std::pair<double,double>> range);
     void setBandPlans(BandPlans bands);
+    void setActiveBandId(const QString& id);
+    struct FrequencyTick { double hz; QRectF rect; QString label; bool receive; };
+    QVector<FrequencyTick> frequencyTicks() const;
     void setBookmarks(QVector<Bookmark> bookmarks);
     void setBookmarksVisible(bool visible);
     bool bandViewActive() const noexcept {return bandView_.has_value();}
@@ -69,6 +72,7 @@ private:
     int draggedEdge_=0,previewWidth_=0,previewLowCut_=0;
     std::optional<std::pair<double,double>> bandView_;
     BandPlans bands_;
+    QString activeBandId_;
     QVector<Bookmark> bookmarks_;
     bool bookmarksVisible_=true;
     int zoom_=1;
