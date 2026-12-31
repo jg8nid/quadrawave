@@ -82,7 +82,7 @@ TuningPlan TuningController::plan(double receiveHz, bool forceCenter,OffsetPolic
     // receiver limits. Keep the complete passband away from DC and edges.
     const double positiveMin=std::max(0.,policy.dcGuardHz-policy.passbandLowHz),positiveMax=half-policy.passbandHighHz;
     const double negativeMin=std::max(0.,policy.dcGuardHz+policy.passbandHighHz),negativeMax=half+policy.passbandLowHz;
-    for(const auto [min,max,sign]:{std::tuple{positiveMin,positiveMax,1.},std::tuple{negativeMin,negativeMax,-1.}}) {
+    for(const auto& [min,max,sign]:{std::tuple{positiveMin,positiveMax,1.},std::tuple{negativeMin,negativeMax,-1.}}) {
         if(max<min)continue;
         for(const auto& range:capabilities_.centerRanges) {
             if(!validRange(range))continue;

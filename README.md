@@ -5,22 +5,22 @@
 
 Quadrawave is a receive-only software-defined radio application built with Qt and SoapySDR. It combines a spectrum and waterfall display with its own demodulation and audio-processing engine.
 
-![Quadrawave receiving a shortwave station in ECSS mode](Screenshots/Screenshot_20261227_000524.png)
+![Quadrawave receiving a shortwave station in ECSS mode](Screenshots/application.png)
 
 <details>
 <summary>More screenshots</summary>
 
 **Device settings**
 
-![RTL-SDR device settings](Screenshots/Screenshot_20261227_000614.png)
+![RTL-SDR device settings](Screenshots/device.png)
 
 **Bookmarks**
 
-![Bookmark list in a separate window](Screenshots/Screenshot_20261227_000629.png)
+![Bookmark list in a separate window](Screenshots/bookmark.png)
 
 **AF filter settings**
 
-![AF filter settings for ECSS](Screenshots/Screenshot_20261227_000639.png)
+![AF filter settings for ECSS](Screenshots/af_filter.png)
 
 </details>
 
@@ -112,6 +112,22 @@ The Windows port is experimental and unverified. In particular, a Windows system
 ## Icon assets
 
 `assets/quadrawave.svg` is the icon master. The PNG used by the application and the multi-size Windows ICO are generated from it and committed so ordinary builds do not need graphics tools. After editing the SVG, regenerate them with `assets/generate-icons.sh` (requires Inkscape and ImageMagick 7). Linux installation includes both the scalable SVG and the 256-pixel PNG fallback.
+
+## AI-Assisted Development
+
+Quadrawave is developed with the assistance of AI coding tools,
+primarily OpenAI's ChatGPT and Codex.
+
+The project is human-directed: architectural decisions, DSP design,
+feature specifications, and development priorities are determined
+by the maintainer. AI is used to assist with implementation,
+debugging, testing, and documentation.
+
+The maintainer is responsible for the project's technical direction
+and the code accepted into the repository.
+
+As with any software, bugs and limitations may exist.
+Bug reports, technical feedback, and contributions are welcome.
 
 ## Licensing
 

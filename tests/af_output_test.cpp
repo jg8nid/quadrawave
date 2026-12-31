@@ -56,7 +56,7 @@ int main() {
     const auto transitionOutput=inverseFilter.process(transitionTone,1,inverse);double transitionPower=0;
     for(std::size_t i=4000;i<transitionOutput.size();++i)transitionPower+=transitionOutput[i]*transitionOutput[i];
     check(std::abs(10*std::log10(transitionPower/22000.0)-qw::afFilterGainDb(inverse,4000))<0.15,"Inverse Chebyshev display and output disagree");
-    for(const auto [low,high]:{std::pair{20,21},std::pair{20,20000},std::pair{18999,19000}}) {
+    for(const auto& [low,high]:{std::pair{20,21},std::pair{20,20000},std::pair{18999,19000}}) {
         const qw::AfFilterConfig extreme{true,low,high,qw::AfFilterType::InverseChebyshev8};
         qw::AfFilter stable;const auto out=stable.process(transitionTone,1,extreme);
         for(float sample:out)check(std::isfinite(sample) && std::abs(sample)<10,"Inverse Chebyshev became unstable at an extreme setting");

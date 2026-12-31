@@ -1354,7 +1354,7 @@ private slots:
         QVERIFY(std::none_of(bands.cbegin(),bands.cend(),[](const auto& b){return b.name==QStringLiteral("1.25m HAM");}));
     }
     void resetAllSettings() {
-        for(const auto [accept,removeBookmarks,removeBands]:std::initializer_list<std::tuple<bool,bool,bool>>{
+        for(const auto& [accept,removeBookmarks,removeBands]:std::initializer_list<std::tuple<bool,bool,bool>>{
                 {false,false,false},{true,false,false},{true,true,false},{true,false,true},{true,true,true}}) {
             QSettings settings;settings.clear();
             settings.setValue("test/setting",42);settings.setValue("devices/test/channel",3);
