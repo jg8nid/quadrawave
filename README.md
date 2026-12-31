@@ -24,7 +24,7 @@ Quadrawave is a receive-only software-defined radio application built with Qt an
 
 </details>
 
-Linux is the current development platform; an RTL-SDR Blog V4 has been used for hardware testing. Other SoapySDR devices may work, but their features and behavior depend on the installed driver. Windows builds and system audio output have not yet been verified; the Windows audio backend is not implemented.
+Linux is the current development platform; both the RTL-SDR Blog V3 and V4 have been used for hardware testing. Other SoapySDR devices may work, but their features and behavior depend on the installed driver. Windows builds and system audio output have not yet been verified; the Windows audio backend is not implemented.
 
 **Upgrading to v0.3.0:** AGC values have changed. Slow settings and bookmarks saved with v0.2.1 or earlier are read as Middle; review them and reselect Slow where needed. This also applies to imported older exports. See [HowToUse.md](HowToUse.md) for details.
 
@@ -34,6 +34,7 @@ Linux is the current development platform; an RTL-SDR Blog V4 has been used for 
 - Interactive RF spectrum and waterfall, demodulated-signal FFT, adjustable receive filters, editable band plans with regional samples, and frequency stepping.
 - Bookmarks in a separate window with mode-specific settings, station labels on the spectrum, and click-to-tune.
 - Hardware gain controls, DSP audio AGC, an uncalibrated S-meter with an optional relative S9 reference, and configurable IQ frequency offset.
+- Optional frequency-dependent automatic switching between normal tuner operation and direct sampling for compatible RTL-SDR receivers, including the RTL-SDR Blog V3.
 - Optional mode-specific AF filtering and automatic demodulation start when a receiver is attached.
 - SigMF IQ recording and playback; separate demodulated audio recording in WAV or RF64 format.
 - Localhost Hamlib-compatible control for external programs. WSJT-X and Fldigi have been used to exercise the connection.
