@@ -979,8 +979,10 @@ private slots:
                 const auto& tick=ticks[i];
                 QVERIFY(tick.rect.left()>=0 && tick.rect.right()<=spectrum.width());
                 QCOMPARE(tick.label.section('.',1).size(),decimals);
+                QCOMPARE(tick.label,QString::number(tick.hz/1e6,'f',decimals));
+                QVERIFY(!tick.label.contains(QStringLiteral("≈")));
+                QCOMPARE((std::llround(tick.hz)-origin)%base,0);
                 if(tick.receive) {++rxCount;QCOMPARE(tick.hz,rx);}
-                else QCOMPARE((std::llround(tick.hz)-origin)%base,0);
                 if(i) {
                     QVERIFY(ticks[i-1].hz<tick.hz);
                     QVERIFY(ticks[i-1].rect.right()+7.9<=tick.rect.left());
@@ -994,20 +996,37 @@ private slots:
         check(9000,band.originHz,3,7108000);
         band.stepHz=12500;spectrum.setBandPlans({band});spectrum.setReceiveFrequency(7112500);
         check(12500,band.originHz,4,7112500);
+        band.stepHz=6250;spectrum.setBandPlans({band});spectrum.setReceiveFrequency(7106250);
+        check(6250,band.originHz,5,7106250);
+        band.stepHz=12500;spectrum.setBandPlans({band});spectrum.setReceiveFrequency(7112500);
         spectrum.setZoomFactor(4);spectrum.resize(330,300);
         check(12500,band.originHz,4,7112500);
-        band.stepHz=2500;spectrum.setBandPlans({band});spectrum.setReceiveFrequency(7113000);
-        check(1000,0,3,7113000);
+        band.stepHz=2500;spectrum.setBandPlans({band});spectrum.setReceiveFrequency(7112500);
+        check(1000,0,3,7112000);
+        spectrum.setReceiveFrequency(7113000);
         auto overlapping=band;overlapping.id="other";overlapping.stepHz=12500;overlapping.priority=10;
         spectrum.setBandPlans({band,overlapping});
         check(1000,0,3,7113000); // Explicit active band wins the overlap.
         spectrum.setActiveBandId(overlapping.id);
-        check(12500,overlapping.originHz,4,7113000);
+        check(12500,overlapping.originHz,4,7112500);
         spectrum.setBandPlans({});spectrum.setReceiveFrequency(7113250);
-        check(1000,0,3,7113250);
+        check(1000,0,3,7113000);
         const auto ticks=spectrum.frequencyTicks();
         const auto rx=std::find_if(ticks.begin(),ticks.end(),[](const auto& tick){return tick.receive;});
-        QVERIFY(rx!=ticks.end());QCOMPARE(rx->label,QStringLiteral("≈7.113"));
+        QVERIFY(rx!=ticks.end());QCOMPARE(rx->label,QStringLiteral("7.113"));
+        spectrum.setReceiveFrequency(7113750);
+        check(1000,0,3,7113000);
+        // Do not place a lower tick outside the visible axis at high zoom.
+        spectrum.setBandView(std::pair{7113700.,7113900.});
+        QVERIFY(spectrum.frequencyTicks().isEmpty());
+        spectrum.setBandView(std::pair{7113700.,7115000.});
+        const auto edgeTicks=spectrum.frequencyTicks();
+        QVERIFY(!edgeTicks.isEmpty());
+        for(const auto& tick:edgeTicks) {QVERIFY(!tick.receive);QVERIFY(tick.hz>=7113700. && tick.hz<=7115000.);}
+        spectrum.setBandView(std::pair{7112500.,7115000.});
+        check(1000,0,3,7113000);
+        spectrum.setReceiveFrequency(7114000);
+        check(1000,0,3,7114000);
         spectrum.setReceiveFrequency({});
         for(const auto& tick:spectrum.frequencyTicks()) QVERIFY(!tick.receive);
     }

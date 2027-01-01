@@ -85,16 +85,13 @@ QVector<SpectrumWidget::FrequencyTick> SpectrumWidget::frequencyTicks() const {
     // channel grids (e.g. 12.5 kHz or an offset origin) need extra digits.
     int decimals=3;
     for(qint64 unit=1000;unit>1 && (base%unit || origin%unit);unit/=10) ++decimals;
-    const double unit=std::pow(10.,6-decimals);
     const auto text=[&](double hz){return QString::number(hz/1e6,'f',decimals);};
     const auto fm=fontMetrics();
     const double top=plot.bottom()+bandStripHeight()+2;
     constexpr double gap=8;
     const auto add=[&](double hz,bool receive) {
-        QString label=text(hz);
-        // The exact tuning remains in the frequency control; mark a rounded
-        // receive label rather than implying an off-grid frequency is exact.
-        if(receive && std::abs(hz-std::round(hz/unit)*unit)>0.01) label.prepend(QStringLiteral("≈"));
+        if(hz<lo || hz>hi) return;
+        const QString label=text(hz);
         const double w=fm.horizontalAdvance(label)+2.;
         if(w>width()) return;
         const double px=plot.left()+(hz-lo)/span*plot.width();
@@ -104,19 +101,26 @@ QVector<SpectrumWidget::FrequencyTick> SpectrumWidget::frequencyTicks() const {
         ticks.append({hz,rect,label,receive});
     };
     const bool rxVisible=receiveHz_ && *receiveHz_>=lo && *receiveHz_<=hi;
-    if(rxVisible) add(*receiveHz_,true);
+    const double baseHz=static_cast<double>(base), originHz=static_cast<double>(origin);
+    // Preserve the channel raster for coarse steps; otherwise anchor the
+    // axis at the whole kHz at or immediately below the receive frequency.
+    // The separate carrier marker remains exact.
+    double anchor=originHz;
+    if(rxVisible) {
+        const double index=(*receiveHz_-originHz)/baseHz;
+        anchor+= (channelGrid?std::round(index):std::floor(index))*baseHz;
+    }
+    if(rxVisible) add(anchor,true);
 
     // Choose a readable 1/2/5 multiple of the base step and keep grid lines
     // aligned with their labels, rather than spacing labels at arbitrary Hz.
     const double labelWidth=std::max(fm.horizontalAdvance(text(lo)),fm.horizontalAdvance(text(hi)))+2.+gap;
-    const double baseHz=static_cast<double>(base), originHz=static_cast<double>(origin);
     const double ideal=std::max(1.,span/plot.width()*labelWidth/baseHz);
     const double magnitude=std::pow(10.,std::floor(std::log10(ideal)));
     const double normalized=ideal/magnitude;
     const double interval=baseHz*magnitude*(normalized<=1?1:normalized<=2?2:normalized<=5?5:10);
-    // Centre the major grid around the nearest valid base tick to RX when
-    // visible, without moving the underlying channel raster.
-    const double anchor=rxVisible?originHz+std::round((*receiveHz_-originHz)/baseHz)*baseHz:originHz;
+    // Keep the major grid anchored to the selected base tick, skipping
+    // labels that would overlap (including at the edges of the widget).
     const double first=std::ceil((lo-anchor)/interval);
     const double last=std::floor((hi-anchor)/interval);
     for(double i=first;i<=last;++i) add(anchor+i*interval,false);

@@ -1,3 +1,10 @@
+quadrawave (0.5.6-1) unstable; urgency=medium
+
+  * Align highlighted RF spectrum labels with actual frequency-axis ticks.
+  * Prefer the lower whole-kHz tick for fine tuning steps or without a band plan.
+
+ -- Mitsuyasu Ichimura (JG8NID) <mitsu@jg8nid.tech>  Fri, 01 Jan 2027 16:35:31 +0900
+
 quadrawave (0.5.5-1) unstable; urgency=medium
 
   * Align RF spectrum frequency ticks with the active band plan.
